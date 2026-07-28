@@ -1,0 +1,9 @@
+model_spawner_tie:
+  ros__parameters:
+    frame_id: base_link
+    marker_ns: tie
+    marker_id: 0
+    mesh_resource: file:///home/chel/rrm_ws/src/stl_modely/tie.stl
+    mesh_scale: 1.0
+    position: [1.2, 1.8, 0.0]
+    publish_period_ms: 500
