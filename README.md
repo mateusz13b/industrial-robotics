@@ -1,6 +1,6 @@
 # Motion Planning and Reinforcement Learning for Franka Panda
 
-This folder contains the practical part of a bachelor thesis focused on motion planning and reinforcement learning for the Franka Emika Panda robot in simulation.
+This branch contains the practical part of a bachelor thesis focused on motion planning and reinforcement learning for the Franka Emika Panda robot in simulation.
 
 The code compares classical planners and RL-based controllers in three benchmark environments with increasing spatial difficulty:
 
@@ -71,45 +71,29 @@ These plots are used in the thesis to analyze smoothness, corrections near the g
 
 ## Repository structure
 
-### Main experiment folders
+All scripts are in the root folder, because they import each other.
 
-- `case0/`
-  - `case0_chomp.py` - CHOMP-style planner
-  - `case0_prm.py` - PRM planner
-  - `case0_rl_train.py` - RL training for PPO, SAC, TD3, TQC
-  - `case0_rl_check.py` - trained-policy evaluation and logging
-  - `case0_compare_csv.py`, `compare.py` - trajectory comparison and visualization
+| Scene | Classical planners | RL training | RL evaluation |
+| --- | --- | --- | --- |
+| `case0` - free space | `case0_chomp.py` (CHOMP-style), `case0_prm.py` (PRM) | `case0_rl_train.py` | `case0_rl_check.py` |
+| `case1` - small wall | `case1_stomp.py` (STOMP-style), `case1_prm.py` (PRM) | `case1_rl_train.py` | `case1_rl_check.py` |
+| `case2` - hanging wall | `case2_trajopt.py` (TrajOpt-style), `case2_rrtconnect.py` (RRT-Connect) | `case2_rl_train.py` | `case2_rl_check.py` |
 
-- `case1/`
-  - `case1_stomp.py` - STOMP-style planner
-  - `case1_prm.py` - PRM planner
-  - `case1_rl_train.py` - RL training
-  - `case1_rl_check.py` - trained-policy evaluation and logging
-  - `case1_compare_csv.py` - trajectory comparison and visualization
+- `compare.py` - trajectory metrics, 3D overlays, joint and end-effector plots
+- `rl_robustness.py` - repeated runs of one trained policy
+- `rl_stability.py` - repeated training with different seeds
+- `img/` - images for this README
+- `thesis.pdf` - the bachelor thesis
 
-- `case2/`
-  - `case2_trajopt.py` - TrajOpt-style planner
-  - `case2_rrtconnect.py` - RRT-Connect planner
-  - `case2_rl_train.py` - RL training
-  - `case2_rl_check.py` - trained-policy evaluation and logging
-  - `case2_compare.py` - trajectory comparison and visualization
-
-### Additional folders
-
-- `robust/`
-  - `rl_robustness.py` - repeated-run and cross-case robustness evaluation
-  - `rl_stability.py` - stability-oriented repeated execution analysis
-
-- `outputs/`, `analysis_output/`, `rrt_connect_output/`
-  - generated CSV logs, figures, trained models, and comparison outputs
-
-- `img/`
-  - curated images for repository presentation
-
-- `other/`
-  - older prototypes, helper scripts, and archived external experiments
+Trained models and CSV logs are not included; the scripts create them.
 
 ## Installation
+
+```bash
+git clone --single-branch --branch franka-rl-experiments \
+  https://github.com/mateusz13b/industrial-robotics.git franka-rl-experiments
+cd franka-rl-experiments
+```
 
 Use Python `3.10` or `3.11` in a clean virtual environment.
 
@@ -150,9 +134,9 @@ The main scripts in this folder rely on:
 Examples:
 
 ```bash
-python case0/case0_rl_train.py --algo sac --output-dir outputs/case0_sac
-python case1/case1_rl_train.py --algo ppo --output-dir outputs/case1_ppo
-python case2/case2_rl_train.py --algo td3 --save-dir outputs/case2_td3
+python case0_rl_train.py --algo sac --output-dir outputs/case0_sac
+python case1_rl_train.py --algo ppo --save-dir outputs/case1_ppo
+python case2_rl_train.py --algo td3 --save-dir outputs/case2_td3
 ```
 
 Supported RL algorithms:
@@ -167,9 +151,9 @@ Supported RL algorithms:
 Examples:
 
 ```bash
-python case0/case0_rl_check.py --algo sac --model-path outputs/case0_sac/case_0_sac_best_policy.zip
-python case1/case1_rl_check.py --algo ppo --model-path outputs/case1_ppo/case_1_ppo_best_policy.zip
-python case2/case2_rl_check.py --algo td3 --model-path outputs/case2_td3/case_2_td3_best_policy.zip
+python case0_rl_check.py --algo sac --model-path outputs/case0_sac/case_0_sac_best_policy.zip
+python case1_rl_check.py --algo ppo --model-path outputs/case1_ppo/case_1_ppo_best_policy.zip
+python case2_rl_check.py --algo td3 --model-path outputs/case2_td3/case_2_td3_best_policy.zip
 ```
 
 These scripts typically generate:
@@ -184,12 +168,12 @@ These scripts typically generate:
 Examples:
 
 ```bash
-python case0/case0_chomp.py
-python case0/case0_prm.py
-python case1/case1_stomp.py
-python case1/case1_prm.py
-python case2/case2_trajopt.py
-python case2/case2_rrtconnect.py
+python case0_chomp.py
+python case0_prm.py
+python case1_stomp.py
+python case1_prm.py
+python case2_trajopt.py
+python case2_rrtconnect.py
 ```
 
 Many of these scripts also support visual simulation rendering through a `--render` flag or a similar command-line option.
@@ -199,12 +183,12 @@ Many of these scripts also support visual simulation rendering through a `--rend
 Examples:
 
 ```bash
-python case0/case0_compare_csv.py
-python case1/case1_compare_csv.py
-python case2/case2_compare.py
+python compare.py
 ```
 
-These scripts are used to:
+As committed, `compare.py` is set up for `case2`. It reads the CSV logs of all six algorithms from the current folder (for example `case_2_td3_episode_ee.csv`) and writes figures to `outputs/`. For another scene, change `case_id` and the file names at the end of the script.
+
+It is used to:
 
 - overlay trajectories in 3D,
 - plot joint angles, velocities, and accelerations,
@@ -216,9 +200,11 @@ These scripts are used to:
 Examples:
 
 ```bash
-python robust/rl_robustness.py
-python robust/rl_stability.py
+python rl_robustness.py --case-id 0 --algo sac --model outputs/case0_sac/case_0_sac_best_policy.zip
+python rl_stability.py --cases 0
 ```
+
+`rl_stability.py` currently works only for `case0`: it passes `--case-id` and `--output-dir`, which the training scripts of `case1` and `case2` do not accept.
 
 These scripts extend the single-run comparisons with repeated executions and cross-case analysis.
 
@@ -226,15 +212,13 @@ These scripts extend the single-run comparisons with repeated executions and cro
 
 If you want to reproduce the main workflow with the cleanest path, start with:
 
-1. `case0/case0_rl_train.py`
-2. `case0/case0_rl_check.py`
-3. `case0/case0_compare_csv.py`
-4. repeat the same pattern for `case1` and `case2`
+1. `case0_rl_train.py`
+2. `case0_rl_check.py`
+3. repeat the same pattern for `case1` and `case2`
+4. `compare.py`
 
-After that, move to `robust/rl_robustness.py` and `robust/rl_stability.py` for extended RL evaluation.
+After that, move to `rl_robustness.py` and `rl_stability.py` for extended RL evaluation.
 
 ## Notes
 
-- The repository contains both final thesis scripts and some older experimental variants kept for reference.
-- The most relevant files for reproducing the thesis results are in `case0/`, `case1/`, `case2/`, and `robust/`.
 - Output filenames usually follow the pattern `case_<id>_<algo>_<episode_tag>_<kind>.csv`.
