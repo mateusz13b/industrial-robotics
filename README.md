@@ -86,7 +86,7 @@ A quintic time-scaling function is used to provide smooth acceleration and decel
 ## Repository Structure
 
 ```text
-smooth-trajectory-abb/
+trajectory-planning-abb/
 ├── abb_irb4600_ikfast/       # Analytical FK and IK solver
 ├── abb_model/                # ABB IRB 4600 URDF/Xacro model and meshes
 ├── cv8_try/                  # Main trajectory-generation package
@@ -149,15 +149,9 @@ source /opt/ros/$ROS_DISTRO/setup.bash
 Clone the repository:
 
 ```bash
-git clone https://github.com/mateusz13b/smooth-trajectory-abb.git
-cd smooth-trajectory-abb
-```
-
-The repository may contain generated files from a previous workspace. Remove them before building on another computer:
-
-```bash
-rm -rf build install log
-rm -rf cv8_try/build cv8_try/install cv8_try/log
+git clone --single-branch --branch trajectory-planning-abb \
+  https://github.com/mateusz13b/industrial-robotics.git trajectory-planning-abb
+cd trajectory-planning-abb
 ```
 
 Install package dependencies:
@@ -215,7 +209,7 @@ cv8_try/config/tie.yaml
 Update `mesh_resource`:
 
 ```yaml
-mesh_resource: file:///absolute/path/to/smooth-trajectory-abb/stl_modely/tie.stl
+mesh_resource: file:///absolute/path/to/trajectory-planning-abb/stl_modely/tie.stl
 ```
 
 The `file:///` prefix is required for an absolute local mesh path.
@@ -231,8 +225,8 @@ cv8_try/config/params.yaml
 Update the log locations:
 
 ```yaml
-log_path: /absolute/path/to/smooth-trajectory-abb/cv8_try/logs/cv8_try_joint_log.csv
-log_tool_path: /absolute/path/to/smooth-trajectory-abb/cv8_try/logs/cv8_try_tool_log.csv
+log_path: /absolute/path/to/trajectory-planning-abb/cv8_try/logs/cv8_try_joint_log.csv
+log_tool_path: /absolute/path/to/trajectory-planning-abb/cv8_try/logs/cv8_try_tool_log.csv
 ```
 
 ## Running the Project
