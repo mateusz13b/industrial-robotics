@@ -37,6 +37,7 @@ planners | training and policies | judge         replaceable parts
 | PPO, SAC, TD3 (Stable-Baselines3) and TQC (SB3-Contrib) | `playground/train.py` |
 | Judge, metrics, benchmark, report, film | `check.py`, `metrics.py`, `bench.py`, `report.py`, `film.py` |
 | Web API: FastAPI, SQLAlchemy, Alembic, WebSocket, a training queue with one process per run | `playground/api/` |
+| Objects of the scene editor, covering a mesh with boxes, dropping them in MuJoCo | `playground/objects.py`, `objects/` |
 | Web page: Three.js, no build step | `web/` |
 | RViz through ROS 2 Jazzy | `ros2/` |
 
@@ -62,7 +63,15 @@ OMP_NUM_THREADS=1 python -m pytest -n 8
 ```
 
 **Add a robot:** put `robots/<name>/robot.urdf` with its meshes in place. It must be one chain of revolute joints.
-**Add a scene:** put `scenes/<name>.yaml` in place, up to eight boxes, lengths as shares of the reach.
+**Add a scene:** build it in the web page (tab *Build a scene*), or put `scenes/<name>.yaml` in place, with lengths as shares of the reach.
+**Add an object** to the editor: put a YAML file into `objects/`. It lists boxes in metres, or names an OBJ or STL file next to it:
+
+```yaml
+name: Barrel
+color: "#3f78a8"
+mass: 8            # kg, for dropping it
+mesh: barrel.obj   # covered with at most 24 boxes, which is what the methods and the judge see
+```
 
 The server has no login and listens only on this computer.
 
@@ -71,7 +80,7 @@ The server has no login and listens only on this computer.
 - **Acceleration limits are an assumption.** A URDF has none. Every joint reaches full speed in 0.25 s here.
 - The goal is a position of the hand, without orientation: an arm with five joints cannot take every orientation.
 - Motions are kinematic. Torques are not checked, because several of the sources have no masses or torque limits.
-- Obstacles are boxes that do not move. Nothing has run on a real robot yet.
+- Obstacles are boxes at any angle that do not move. A mesh is covered with boxes, so its surface is a little thicker than it looks. Nothing has run on a real robot yet.
 - One training per robot and algorithm, so the tables do not show how much luck a training needs.
 
 ## Sources
