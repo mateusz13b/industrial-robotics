@@ -38,6 +38,13 @@ class Progress(BaseCallback):
 
     def _on_training_start(self):
         self.begin = self.last = time.time()
+        self.rate = self.model.learning_rate
+
+    def _on_rollout_start(self):
+        # Large steps first, small ones at the end.
+        left = 1 - min((time.time() - self.begin) / self.seconds, 1)
+        rate = self.rate * (0.1 + 0.9 * left)
+        self.model.lr_schedule = lambda _: rate
 
     def _on_step(self):
         now = time.time()
@@ -62,7 +69,7 @@ def train(robot_name, algorithm, minutes, report, scene=None, seed=0, device="cu
     if "batch_size" in settings:
         settings["batch_size"] = min(settings["batch_size"], count * settings.get("n_steps", 32))
     boxes = scenes.load(scene, robot) if scene else None
-    env = TrainingEnv(robot, count, boxes=boxes, seed=seed + 1)
+    env = TrainingEnv(robot, count, boxes=boxes, seed=seed + 1, compiled=str(device).startswith("cuda"))
     network = policies.network(algorithm) | ({"log_std_init": -0.5} if algorithm == "ppo" else {})
     model = policies.ALGORITHMS[algorithm]("MlpPolicy", env, policy_kwargs=network, device=device, seed=seed, **settings)
     file = file or policies.path(algorithm, robot_name)

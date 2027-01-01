@@ -10,7 +10,10 @@ DT = 0.05          # s, one decision
 CHECKS = 3         # collision checks inside one decision
 HORIZON = 160      # decisions, 8 s
 TOLERANCE = 0.02   # of the reach: how near the goal the hand has to stop
+JERK = 0.01        # price of changing the acceleration
+CRASH = 5.0        # price of a collision; arriving pays 10
 RUNNING, REACHED, COLLISION, TIMEOUT = range(4)
+TERMS = ["progress", "last_steps", "reached", "collision", "time", "too_close", "jerk"]
 OUTCOMES = ["running", "reached", "collision", "timeout"]
 
 
@@ -20,19 +23,25 @@ class ArmEnv:
     Limits of position, speed and acceleration hold by construction, whatever the action is.
     """
 
-    def __init__(self, robot, count):
+    def __init__(self, robot, count, compiled=False):
         self.robot, self.count, self.device = robot, count, robot.device
-        self.links = robot.sphere_link.unique()[1:]  # without the base
-        self.obs_size = 6 * robot.n + 9 + 4 * len(self.links) + 1
+        links = robot.sphere_link.unique()[1:]  # without the base
+        # Spheres of every link, as one table; short rows repeat their last sphere.
+        rows = [(robot.sphere_link == link).nonzero()[:, 0] for link in links]
+        longest = max(map(len, rows))
+        self.members = torch.stack([torch.cat([m, m[-1:].expand(longest - len(m))]) for m in rows])
+        # Compiling takes half a minute and makes long trainings several times faster.
+        self.advance = torch.compile(self._advance, dynamic=False) if compiled else self._advance
+        self.obs_size = 6 * robot.n + 9 + 4 * len(links) + 1
         z = lambda *s: torch.zeros(count, *s, device=self.device)
-        self.q, self.qd, self.action = z(robot.n), z(robot.n), z(robot.n)
+        self.q, self.qd, self.push, self.action = (z(robot.n) for _ in range(4))
         self.goal, self.centre, self.half = z(3), z(scenes.MAX_BOXES, 3), z(scenes.MAX_BOXES, 3)
         self.steps, self.distance = z().long(), z()
 
     def set_tasks(self, which, tasks):
         self.q[which], self.goal[which] = tasks["start"], tasks["goal"]
         self.centre[which], self.half[which] = tasks["centre"], tasks["half"]
-        self.qd[which] = self.action[which] = 0
+        self.qd[which] = self.push[which] = self.action[which] = 0
         self.steps[which] = 0
         frames = self.robot.frames(self.q[which])
         self.distance[which] = (self.robot.hand(frames) - self.goal[which]).norm(dim=-1)
@@ -54,74 +63,82 @@ class ArmEnv:
         k = (speed / step).floor()
         return q + v.sign() * DT * (k * speed - step * k * k / 2 + (speed - k * step) / 2)
 
-    def observe(self, centres=None, frames=None, self_gap=None):
+    def observe(self):
+        frames = self.robot.frames(self.q)
+        centres = self.robot.spheres(frames)
+        return self._features(self.q, self.qd, self.action, frames, centres, self.robot.self_gap(centres),
+                              self.goal, self.centre, self.half)
+
+    def _features(self, q, qd, action, frames, centres, self_gap, goal, box_centre, box_half):
         r = self.robot
-        if frames is None:
-            frames = r.frames(self.q)
-            centres = r.spheres(frames)
-            self_gap = r.self_gap(centres)
         hand = r.hand(frames)
-        gap, direction = scenes.obstacle_gap(r, centres, self.centre, self.half)
-        near = []
-        for link in self.links:
-            m = r.sphere_link == link
-            g, i = gap[:, m].min(1)
-            near += [(g[:, None] / r.reach / 0.3).clamp(-1, 1),
-                     direction[:, m].gather(1, i[:, None, None].expand(-1, 1, 3))[:, 0]]
-        to_goal = (self.goal - hand) / r.reach
+        gap, direction = scenes.obstacle_gap(r, centres, box_centre, box_half)
+        # The nearest sphere of every link: how far its obstacle is and in which direction.
+        by_link = gap[:, self.members]
+        near, which = by_link.min(-1)
+        sphere = self.members.expand(len(q), -1, -1).gather(2, which[..., None])
+        toward = direction.gather(1, sphere.expand(-1, -1, 3))
+        near = torch.cat([(near / r.reach / 0.3).clamp(-1, 1)[..., None], toward], -1).flatten(1)
+        to_goal = (goal - hand) / r.reach
         length = to_goal.norm(dim=-1, keepdim=True)
         return torch.cat([
-            2 * (self.q - r.lower) / (r.upper - r.lower) - 1, self.q.sin(), self.q.cos(),
-            self.qd / r.vmax, self.action, (self.robot.amax * DT / r.vmax).expand(self.count, -1),
+            2 * (q - r.lower) / (r.upper - r.lower) - 1, q.sin(), q.cos(),
+            qd / r.vmax, action, (r.amax * DT / r.vmax).expand(len(q), -1),
             to_goal, to_goal / length.clamp(min=0.05), (hand - r.shoulder) / r.reach,
-            (self_gap[:, None] / r.reach / 0.3).clamp(-1, 1), *near], 1)
+            (self_gap[:, None] / r.reach / 0.3).clamp(-1, 1), near], 1)
 
-    def step(self, action):
-        r = self.robot
-        v = self.next_speed(self.q, self.qd, action)
-        a = (v - self.qd) / DT
-        t = torch.arange(1, CHECKS + 1, device=self.device)[:, None, None] * DT / CHECKS
-        q = self.q + self.qd * t + a * t * t / 2
-        frames = r.frames(q.reshape(-1, r.n))
+    def _advance(self, q, qd, push, action, distance, steps, goal, box_centre, box_half):
+        """One decision as a pure function of tensors, so that it can be compiled. push: the last acceleration."""
+        r, count = self.robot, len(q)
+        v = self.next_speed(q, qd, action)
+        a = (v - qd) / DT
+        t = torch.arange(1, CHECKS + 1, device=q.device)[:, None, None] * DT / CHECKS
+        frames = r.frames((q + qd * t + a * t * t / 2).reshape(-1, r.n))
         centres = r.spheres(frames)
-        gap = scenes.gap_only(r, centres, self.centre.repeat(CHECKS, 1, 1), self.half.repeat(CHECKS, 1, 1))
-        gap = gap.min(1).values.view(CHECKS, -1).min(0).values
-        self.q, self.qd = q[-1], v
-        frames, centres = frames[-self.count:], centres[-self.count:]
+        gap = scenes.gap_only(r, centres, box_centre.repeat(CHECKS, 1, 1), box_half.repeat(CHECKS, 1, 1))
+        gap = gap.amin(1).view(CHECKS, count).amin(0)
+        q = q + (qd + v) / 2 * DT
+        frames, centres = frames[-count:], centres[-count:]
         # The arm moves slowly against itself, so one check at the end of the decision is enough.
         self_gap = r.self_gap(centres)
         gap = torch.minimum(gap, self_gap)
-        self.steps = self.steps + 1
 
-        distance = (r.hand(frames) - self.goal).norm(dim=-1)
+        before, distance = distance, (r.hand(frames) - goal).norm(dim=-1)
         hit = gap < 0
-        stop = r.hand(r.frames(self.brake_pose(self.q, v)))
-        reached = ((stop - self.goal).norm(dim=-1) < TOLERANCE * r.reach) & ~hit
-        late = (self.steps >= HORIZON) & ~hit & ~reached
+        stop = r.hand(r.frames(self.brake_pose(q, v)))
+        reached = ((stop - goal).norm(dim=-1) < TOLERANCE * r.reach) & ~hit
+        late = (steps + 1 >= HORIZON) & ~hit & ~reached
         outcome = hit * COLLISION + reached * REACHED + late * TIMEOUT
 
-        action = action.clamp(-1, 1)
-        close = (1 - gap / (0.02 * r.reach)).clamp(0, 1)
         near = lambda d: torch.exp(-d / (0.05 * r.reach))
-        self.terms = {
-            "progress": 10 * (self.distance - distance) / r.reach,
+        terms = torch.stack([
+            10 * (before - distance) / r.reach,
             # Paid for coming closer, not for being close: hovering next to the goal must earn nothing.
-            "last_steps": 3 * (near(distance) - near(self.distance)),
-            "reached": 10. * reached,
-            "collision": -5. * hit,
-            "time": torch.full_like(distance, -0.02),
-            "too_close": -0.05 * close,
-            "smooth": -0.02 * (action - self.action).square().mean(1),
-        }
-        self.distance, self.action = distance, action
-        return self.observe(centres, frames, self_gap), sum(self.terms.values()), outcome
+            3 * (near(distance) - near(before)),
+            10. * reached,
+            -CRASH * hit,
+            torch.full_like(distance, -0.02),
+            -0.05 * (1 - gap / (0.02 * r.reach)).clamp(0, 1),
+            # Jerk: an arm that shakes is no use on a real robot.
+            -JERK * ((a - push) / r.amax).square().mean(1),
+        ])
+        action = action.clamp(-1, 1)
+        features = self._features(q, v, action, frames, centres, self_gap, goal, box_centre, box_half)
+        return q, v, a, action, distance, outcome, terms, features
+
+    def step(self, action):
+        self.q, self.qd, self.push, self.action, self.distance, outcome, terms, features = (x.clone() for x in self.advance(
+            self.q, self.qd, self.push, action, self.distance, self.steps, self.goal, self.centre, self.half))
+        self.steps = self.steps + 1
+        self.terms = dict(zip(TERMS, terms))
+        return features, terms.sum(0), outcome
 
 
 class TrainingEnv(VecEnv):
     """ArmEnv for Stable-Baselines3, with tasks that get harder as the policy gets better."""
 
-    def __init__(self, robot, count, max_level=scenes.MAX_BOXES, boxes=None, seed=0):
-        self.arm, self.boxes, self.seed_ = ArmEnv(robot, count), boxes, seed
+    def __init__(self, robot, count, max_level=scenes.MAX_BOXES, boxes=None, seed=0, compiled=False):
+        self.arm, self.boxes, self.seed_ = ArmEnv(robot, count, compiled), boxes, seed
         self.pool_size = 5 * count
         self.max_level = 0 if boxes is not None else max_level
         self.level, self.pools, self.recent = 0, {}, []
