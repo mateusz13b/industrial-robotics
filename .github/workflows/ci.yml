@@ -1,0 +1,23 @@
+name: CI
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - name: Install
+        run: |
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - uses: actions/cache@v4
+        id: robots
+        with:
+          path: robots/*/
+          key: robots-${{ hashFiles('robots/robots.yaml', 'robots/build_robots.py') }}
+      - name: Build the robots from their sources
+        if: steps.robots.outputs.cache-hit != 'true'
+        run: python robots/build_robots.py
+      - name: Test
+        run: OMP_NUM_THREADS=1 python -m pytest -n auto

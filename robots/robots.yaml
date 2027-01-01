@@ -1,0 +1,160 @@
+# Robot arms of the project. Every source is pinned to a commit.
+# lab: robot stands in the National Centre of Robotics (NCR), Bratislava,
+#      https://nacero.sk/nase-vybavenie/ (read on 2026-12-31)
+# entry: xacro file, or xacro: a small top-level file written here
+# dynamics: false when the source has no real masses, so torques mean nothing
+
+robots:
+  franka_panda:
+    model: Franka Emika Panda (FER)
+    lab: false
+    joints: 7
+    repo: https://github.com/frankarobotics/franka_description.git
+    commit: 7aeeddc449edf8d62b594f9e36a81da53e7796f9
+    license: Apache-2.0
+    paths: [robots/fer, robots/common, meshes/robots/fer, end_effectors]
+    packages: {franka_description: .}
+    entry: robots/fer/fer.urdf.xacro
+    args: {hand: "false"}
+    dynamics: true
+    balance_inertia: true  # link 4 of the source breaks A + B >= C by 0.0011 kg m2; MuJoCo refuses it
+
+  ur5e:
+    model: Universal Robots UR5e
+    lab: false
+    joints: 6
+    repo: https://github.com/UniversalRobots/Universal_Robots_ROS2_Description.git
+    commit: d2d53bb3dd80ff343852c01464474fd2aee18453
+    license: BSD-3-Clause
+    paths: [urdf, config, meshes/ur5e]
+    packages: {ur_description: .}
+    entry: urdf/ur.urdf.xacro
+    args: {ur_type: ur5e, name: ur5e}
+    dynamics: true
+
+  ur5:
+    model: Universal Robots UR5
+    lab: true
+    joints: 6
+    repo: https://github.com/UniversalRobots/Universal_Robots_ROS2_Description.git
+    commit: d2d53bb3dd80ff343852c01464474fd2aee18453
+    license: BSD-3-Clause
+    paths: [urdf, config, meshes/ur5]
+    packages: {ur_description: .}
+    entry: urdf/ur.urdf.xacro
+    args: {ur_type: ur5, name: ur5}
+    dynamics: true
+
+  kuka_iiwa7:
+    model: KUKA LBR iiwa 7 R800
+    note: torque limits of the source are 200 N m on every joint, a placeholder; the KUKA brochure gives 176 for A1-A2 and 40 for A6-A7
+    lab: true
+    joints: 7
+    repo: https://github.com/lbr-stack/lbr_iiwa7_r800_description.git
+    commit: 88bd934b001e91363682d05bf7f911ee10de4853
+    license: Apache-2.0
+    paths: [urdf, config, meshes]
+    packages: {lbr_iiwa7_r800_description: .}
+    entry: urdf/lbr_iiwa7_r800.urdf.xacro
+    dynamics: true
+
+  fanuc_crx25ia:
+    model: FANUC CRX-25iA
+    note: CRX-30iA model; FANUC names it the official one for the CRX-25iA (fanuc_description issue 10)
+    lab: true
+    joints: 6
+    repo: https://github.com/FANUC-CORPORATION/fanuc_description.git
+    commit: fb40c9803a826ba68c7c8e28ba904a25efa7fcd2
+    license: Apache-2.0
+    paths: [fanuc_crx_description/urdf, fanuc_crx_description/meshes/crx30ia]
+    packages: {fanuc_crx_description: fanuc_crx_description}
+    xacro: |
+      <robot name="fanuc_crx25ia" xmlns:xacro="http://wiki.ros.org/xacro">
+        <xacro:include filename="$(find fanuc_crx_description)/urdf/crx30ia_urdf_macro.xacro"/>
+        <link name="world"/>
+        <link name="ee_link"/>
+        <xacro:crx30ia parent="world" child="ee_link"><origin xyz="0 0 0" rpy="0 0 0"/></xacro:crx30ia>
+      </robot>
+    dynamics: true
+
+  abb_irb120:
+    model: ABB IRB 120-3/0.58
+    lab: true
+    joints: 6
+    repo: https://github.com/ros-industrial/abb.git
+    commit: 45f4769d826cf3ac62a65495f2db67b78b0c81df
+    license: Apache-2.0
+    paths: [abb_irb120_support, abb_resources]
+    packages: {abb_irb120_support: abb_irb120_support, abb_resources: abb_resources}
+    entry: abb_irb120_support/urdf/irb120_3_58.xacro
+    dynamics: true
+
+  abb_irb4600:
+    model: ABB IRB 4600-60/2.05
+    note: NCR does not name the variant; 60/2.05 is the one used in trajectory-planning-abb
+    lab: true
+    joints: 6
+    repo: https://github.com/ros-industrial/abb.git
+    commit: 45f4769d826cf3ac62a65495f2db67b78b0c81df
+    license: Apache-2.0
+    paths: [abb_irb4600_support, abb_resources]
+    packages: {abb_irb4600_support: abb_irb4600_support, abb_resources: abb_resources}
+    entry: abb_irb4600_support/urdf/irb4600_60_205.xacro
+    dynamics: false
+
+  schunk_lwa4p:
+    model: SCHUNK LWA 4P
+    lab: true
+    joints: 6
+    repo: https://github.com/ipa320/schunk_modular_robotics.git
+    commit: 41d5025b7694a3a678403219ad271f6880a148e7
+    license: Apache-2.0
+    paths: [schunk_description/urdf, schunk_description/meshes/lwa4p]
+    packages: {schunk_description: schunk_description}
+    xacro: |
+      <robot name="schunk_lwa4p" xmlns:xacro="http://www.ros.org/wiki/xacro">
+        <xacro:include filename="$(find schunk_description)/urdf/lwa4p/lwa4p.urdf.xacro"/>
+        <link name="world"/>
+        <xacro:schunk_lwa4p name="arm" parent="world" has_podest="true"><origin xyz="0 0 0" rpy="0 0 0"/></xacro:schunk_lwa4p>
+      </robot>
+    dynamics: false
+
+  motoman_up50n:
+    model: Yaskawa Motoman UP50N-35
+    note: long version (35 kg, about 2.5 m). The plain UP50N (50 kg, 2.05 m) has other link lengths; read the type plate in the NCR
+    lab: true
+    joints: 6
+    repo: https://github.com/ros-industrial/motoman.git
+    commit: 846fbbc57c60223f12bf4795ea6404982d57709e
+    license: BSD-3-Clause
+    paths: [motoman_up50n_support, motoman_resources]
+    packages: {motoman_up50n_support: motoman_up50n_support, motoman_resources: motoman_resources}
+    entry: motoman_up50n_support/urdf/up50n_35.xacro
+    dynamics: false
+
+  kuka_youbot:
+    model: KUKA youBot arm
+    note: arm only, without the mobile base and the gripper
+    lab: true
+    joints: 5
+    repo: https://github.com/mas-group/youbot_description.git
+    commit: cffac5de2c4c821aa7e62c62df31cb2f8c08d535
+    license: GPL-3.0
+    paths: [urdf, meshes]
+    packages: {youbot_description: .}
+    xacro: |
+      <robot name="kuka_youbot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+        <xacro:include filename="$(find youbot_description)/urdf/common.xacro"/>
+        <xacro:include filename="$(find youbot_description)/urdf/materials.urdf.xacro"/>
+        <xacro:include filename="$(find youbot_description)/urdf/youbot_arm/arm.urdf.xacro"/>
+        <link name="world"/>
+        <xacro:youbot_arm name="arm" parent="world"><origin xyz="0 0 0" rpy="0 0 0"/></xacro:youbot_arm>
+      </robot>
+    dynamics: true
+
+# In the NCR, but no description of exactly this model was found.
+missing:
+  mitsubishi_rv20fm: {model: Mitsubishi RV-20FM-D, joints: 6, nearest: RV-13FRL in MELFA ROS2 Driver (other size and series)}
+  mitsubishi_rh6sdh: {model: Mitsubishi RH-6SDH, joints: 4, nearest: RH-6FRH5520 in MELFA ROS2 Driver (newer SCARA)}
+  hyundai_hx165: {model: Hyundai HX165, joints: 6, nearest: HDR220-26 in hyundai-robotics/hdr_description (other robot)}
+  mrvk_kv01: {model: KV-01 arm of the MRVK robot, joints: null, nearest: none; a prototype, ask the NCR}

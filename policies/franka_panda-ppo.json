@@ -1,0 +1,9 @@
+{
+ "algorithm": "ppo",
+ "robot": "franka_panda",
+ "scene": "random",
+ "seed": 0,
+ "minutes": 1.0,
+ "steps": 2564096,
+ "level": 0
+}

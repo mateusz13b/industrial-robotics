@@ -1,0 +1,4 @@
+# A gap between two walls.
+boxes:
+  - {centre: [0.6, 0.5, 0.35], size: [0.1, 0.5, 0.7]}
+  - {centre: [0.6, -0.5, 0.35], size: [0.1, 0.5, 0.7]}
