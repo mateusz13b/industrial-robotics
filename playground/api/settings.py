@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import torch
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .. import ROOT
@@ -11,7 +13,7 @@ class Settings(BaseSettings):
 
     data: Path = ROOT / "runs"
     database_url: str | None = None       # default: SQLite in the data folder
-    device: str = "cpu"                   # for planning; training chooses its own
+    device: str = "cuda" if torch.cuda.is_available() else "cpu"   # for planning
     training_device: str | None = None    # default: the GPU if there is one
     allowed_hosts: list[str] = ["localhost", "127.0.0.1"]
     poll_seconds: float = 0.5             # how often live pages look for new progress

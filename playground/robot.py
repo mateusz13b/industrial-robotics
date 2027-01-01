@@ -169,13 +169,17 @@ class Robot:
         a, b = torch.triu_indices(len(self.sphere_link), len(self.sphere_link), 1, device=device)
         keep = (self.sphere_link[b] - self.sphere_link[a]).abs() >= 2
         self.pair_a, self.pair_b = a[keep], b[keep]
-        centres = self.spheres(frames[:4000])
-        gap = self._pair_gap(centres)
+        gap = torch.cat([self._pair_gap(self.spheres(part)) for part in frames[:8000].split(2000)])
         pair = self.sphere_link[self.pair_a] * 100 + self.sphere_link[self.pair_b]
+        needed = torch.zeros(len(pair), dtype=torch.bool, device=device)
         for p in pair.unique():
             m = pair == p
             if (gap[:, m].min(1).values < 0).float().mean() > 0.95:
-                gap, self.pair_a, self.pair_b, pair = gap[:, ~m], self.pair_a[~m], self.pair_b[~m], pair[~m]
+                gap[:, m] = torch.inf
+        # Most pairs never come near each other. Only those that do, or that are ever the closest, are kept.
+        needed[gap.argmin(1)] = True
+        needed |= gap.min(0).values < 0.03 * self.reach
+        self.pair_a, self.pair_b = self.pair_a[needed], self.pair_b[needed]
 
     def random(self, count, generator=None):
         u = torch.rand(count, self.n, device=self.device, generator=generator)
