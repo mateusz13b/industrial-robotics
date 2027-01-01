@@ -97,8 +97,8 @@ export class Editor {
 
   /** A new object stands in front of the robot, above whatever is there already. */
   async add(about, like) {
-    const reach = this.page.robot().reach, [x, y] = like ? [like.position[0], like.position[1] + 0.3] : [0.65 * reach, 0];
-    const near = this.items.filter(i => Math.hypot(i.position[0] - x, i.position[1] - y) < 0.5);
+    const reach = this.page.robot().reach, [x, y] = like ? [like.position[0], like.position[1] + 2 * width(about) + 0.02] : [0.65 * reach, 0];
+    const near = this.items.filter(i => Math.hypot(i.position[0] - x, i.position[1] - y) < width(about) + width(this.catalogue.get(i.object)));
     const top = Math.max(0, ...near.map(i => i.position[2] + height(this.catalogue.get(i.object)) + 0.05));
     this.items.push({ object: about.id, position: [x, y, top], turn: like?.turn.slice() ?? [0, 0, 0, 1] });
     this.changed = true;
@@ -159,6 +159,7 @@ export class Editor {
 }
 
 const height = about => Math.max(...about.boxes.map(b => b.centre[2] + b.size[2] / 2));
+const width = about => Math.max(...about.boxes.map(b => Math.hypot(Math.abs(b.centre[0]) + b.size[0] / 2, Math.abs(b.centre[1]) + b.size[1] / 2)));
 
 function dot(color) {
   const mark = document.createElement("span");
