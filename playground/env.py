@@ -63,11 +63,12 @@ class ArmEnv:
         k = (speed / step).floor()
         return q + v.sign() * DT * (k * speed - step * k * k / 2 + (speed - k * step) / 2)
 
-    def observe(self):
-        frames = self.robot.frames(self.q)
+    def observe(self, which=slice(None)):
+        q = self.q[which]
+        frames = self.robot.frames(q)
         centres = self.robot.spheres(frames)
-        return self._features(self.q, self.qd, self.action, frames, centres, self.robot.self_gap(centres),
-                              self.goal, self.centre, self.half)
+        return self._features(q, self.qd[which], self.action[which], frames, centres, self.robot.self_gap(centres),
+                              self.goal[which], self.centre[which], self.half[which])
 
     def _features(self, q, qd, action, frames, centres, self_gap, goal, box_centre, box_half):
         r = self.robot
@@ -184,7 +185,7 @@ class TrainingEnv(VecEnv):
                 infos[index] = {"terminal_observation": last[i], "TimeLimit.truncated": results[i] == TIMEOUT}
             self.returns[done] = 0
             self._restart(done)
-            obs = self.arm.observe()
+            obs[done] = self.arm.observe(done)
         return obs.cpu().numpy(), reward.cpu().numpy(), (outcome != RUNNING).cpu().numpy(), infos
 
     def summary(self):

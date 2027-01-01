@@ -141,7 +141,7 @@ class Robot:
             x, y, z = a / np.linalg.norm(a)
             K[i] = [[0, -z, y], [z, 0, -x], [-y, x, 0]]
         self.K, self.K2 = t(K), t(K @ K)
-        self.hand_local = t(self.hand_offset)
+        self.hand_local, self.down = t(self.hand_offset), t([0, 0, -1])
         self.lower, self.upper, self.vmax = t(lower), t(upper), t(limit("velocity", 0))
         self.amax = self.vmax / TIME_TO_FULL_SPEED
         # Joints that turn more than once are sampled over one turn.

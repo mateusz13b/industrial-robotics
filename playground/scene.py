@@ -66,8 +66,7 @@ def obstacle_gap(robot, centres, box_centre, box_half):
     direction = to_box / to_box.norm(dim=-1, keepdim=True).clamp(min=1e-6)
     floor = torch.where(robot.floor_mask, centres[..., 2], torch.full_like(gap, FAR))
     lower = floor < gap
-    down = torch.tensor([0., 0., -1.], device=centres.device)
-    return torch.where(lower, floor, gap) - robot.sphere_radius, torch.where(lower[..., None], down, direction)
+    return torch.where(lower, floor, gap) - robot.sphere_radius, torch.where(lower[..., None], robot.down, direction)
 
 
 def clearance(robot, q, box_centre, box_half):
