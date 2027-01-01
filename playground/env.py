@@ -7,10 +7,9 @@ from stable_baselines3.common.vec_env import VecEnv
 from . import scene as scenes
 
 DT = 0.05          # s, one decision
-CHECKS = 4         # collision checks inside one decision
+CHECKS = 3         # collision checks inside one decision
 HORIZON = 160      # decisions, 8 s
-TOLERANCE = 0.02   # of the reach: the hand has arrived
-STILL = 0.1        # of the speed limits: the arm has stopped
+TOLERANCE = 0.02   # of the reach: how near the goal the hand has to stop
 RUNNING, REACHED, COLLISION, TIMEOUT = range(4)
 OUTCOMES = ["running", "reached", "collision", "timeout"]
 
@@ -48,6 +47,13 @@ class ArmEnv:
         want = torch.maximum(want, -brake(q - r.lower, -v))
         return torch.maximum(torch.minimum(want, v + step), v - step)
 
+    def brake_pose(self, q, v):
+        """Where the arm stops when every joint brakes as hard as it may, in whole decisions."""
+        step = self.robot.amax * DT
+        speed = v.abs()
+        k = (speed / step).floor()
+        return q + v.sign() * DT * (k * speed - step * k * k / 2 + (speed - k * step) / 2)
+
     def observe(self, centres=None, frames=None, self_gap=None):
         r = self.robot
         if frames is None:
@@ -78,7 +84,7 @@ class ArmEnv:
         q = self.q + self.qd * t + a * t * t / 2
         frames = r.frames(q.reshape(-1, r.n))
         centres = r.spheres(frames)
-        gap = scenes.obstacle_gap(r, centres, self.centre.repeat(CHECKS, 1, 1), self.half.repeat(CHECKS, 1, 1))[0]
+        gap = scenes.gap_only(r, centres, self.centre.repeat(CHECKS, 1, 1), self.half.repeat(CHECKS, 1, 1))
         gap = gap.min(1).values.view(CHECKS, -1).min(0).values
         self.q, self.qd = q[-1], v
         frames, centres = frames[-self.count:], centres[-self.count:]
@@ -89,15 +95,18 @@ class ArmEnv:
 
         distance = (r.hand(frames) - self.goal).norm(dim=-1)
         hit = gap < 0
-        reached = (distance < TOLERANCE * r.reach) & ((v.abs() / r.vmax).max(1).values < STILL) & ~hit
+        stop = r.hand(r.frames(self.brake_pose(self.q, v)))
+        reached = ((stop - self.goal).norm(dim=-1) < TOLERANCE * r.reach) & ~hit
         late = (self.steps >= HORIZON) & ~hit & ~reached
         outcome = hit * COLLISION + reached * REACHED + late * TIMEOUT
 
         action = action.clamp(-1, 1)
         close = (1 - gap / (0.02 * r.reach)).clamp(0, 1)
+        near = lambda d: torch.exp(-d / (0.05 * r.reach))
         self.terms = {
             "progress": 10 * (self.distance - distance) / r.reach,
-            "near_goal": 0.1 * torch.exp(-distance / (0.05 * r.reach)),
+            # Paid for coming closer, not for being close: hovering next to the goal must earn nothing.
+            "last_steps": 3 * (near(distance) - near(self.distance)),
             "reached": 10. * reached,
             "collision": -5. * hit,
             "time": torch.full_like(distance, -0.02),
@@ -111,10 +120,9 @@ class ArmEnv:
 class TrainingEnv(VecEnv):
     """ArmEnv for Stable-Baselines3, with tasks that get harder as the policy gets better."""
 
-    POOL = 20000
-
     def __init__(self, robot, count, max_level=scenes.MAX_BOXES, boxes=None, seed=0):
         self.arm, self.boxes, self.seed_ = ArmEnv(robot, count), boxes, seed
+        self.pool_size = 5 * count
         self.max_level = 0 if boxes is not None else max_level
         self.level, self.pools, self.recent = 0, {}, []
         box = lambda n, b: spaces.Box(-b, b, (n,), np.float32)
@@ -127,7 +135,7 @@ class TrainingEnv(VecEnv):
 
     def _pool(self, level):
         if level not in self.pools:
-            self.pools[level] = scenes.tasks(self.arm.robot, self.POOL, level, self.boxes, self.seed_ * 1000 + level)
+            self.pools[level] = scenes.tasks(self.arm.robot, self.pool_size, level, self.boxes, self.seed_ * 1000 + level)
         return self.pools[level]
 
     def _restart(self, which):
@@ -136,7 +144,7 @@ class TrainingEnv(VecEnv):
         levels = torch.where(old, (torch.rand(len(which), device=self.arm.device) * (self.level + 1)).long(), self.level)
         for level in levels.unique().tolist():
             part, pool = which[levels == level], self._pool(level)
-            pick = torch.randint(self.POOL, (len(part),), device=self.arm.device)
+            pick = torch.randint(self.pool_size, (len(part),), device=self.arm.device)
             self.arm.set_tasks(part, {k: v[pick] for k, v in pool.items()})
 
     def reset(self):

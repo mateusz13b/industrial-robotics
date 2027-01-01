@@ -1,4 +1,4 @@
-line-length = 130
+line-length = 160
 [lint]
 select = ["E", "F", "I", "B", "UP"]
-ignore = ["E701", "E731", "B023", "B008"]
+ignore = ["E701", "E731", "E741", "B008", "B023", "B905"]

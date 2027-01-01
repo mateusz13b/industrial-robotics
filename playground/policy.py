@@ -1,5 +1,6 @@
 """Saved policies: plain weights next to a small JSON file, never pickled objects."""
 import json
+import shutil
 from pathlib import Path
 
 import torch
@@ -8,10 +9,11 @@ from stable_baselines3 import PPO, SAC, TD3
 
 from . import ROOT
 from . import scene as scenes
-from .env import DT, HORIZON, OUTCOMES, RUNNING, ArmEnv, TrainingEnv
+from .env import COLLISION, DT, HORIZON, OUTCOMES, REACHED, RUNNING, ArmEnv, TrainingEnv
 
 ALGORITHMS = {"ppo": PPO, "sac": SAC, "td3": TD3, "tqc": TQC}
 LAYERS = [256, 256, 128]
+BRAKING = 8  # decisions; full speed needs 5
 
 
 def path(algorithm, robot_name):
@@ -21,9 +23,10 @@ def path(algorithm, robot_name):
 def available():
     """Pairs (algorithm, robot) that have a trained policy."""
     found = []
-    for file in sorted((ROOT / "policies").glob("*.pt")):
+    for file in sorted((ROOT / "policies").glob("*-*.pt")):
         robot_name, algorithm = file.stem.rsplit("-", 1)
-        found.append((algorithm, robot_name))
+        if algorithm in ALGORITHMS and file.with_suffix(".json").exists():
+            found.append((algorithm, robot_name))
     return found
 
 
@@ -38,6 +41,15 @@ def save(model, file, **about):
     part.replace(file.with_suffix(".json"))
     torch.save(weights, part)
     part.replace(file)
+
+
+def publish(file, target):
+    """Make a finished checkpoint the policy that planning uses."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    for suffix in (".json", ".pt"):
+        part = target.with_suffix(".part")
+        shutil.copyfile(file.with_suffix(suffix), part)
+        part.replace(target.with_suffix(suffix))
 
 
 def _acts(key):
@@ -66,17 +78,25 @@ def network(algorithm):
 
 @torch.no_grad()
 def rollout(policy, robot, tasks, record=False):
-    """Run every task once. Returns outcomes (B,), steps (B,) and, if asked, the joint angles of each step."""
+    """Run every task once. Returns outcomes (B,), steps (B,) and, if asked, angles and speeds of each step.
+
+    When braking would end in the goal the policy is done and the arm brakes; that is part of the motion and is checked too.
+    """
     count = len(tasks["start"])
     env = ArmEnv(robot, count)
     env.set_tasks(torch.arange(count, device=robot.device), tasks)
     outcome = torch.zeros(count, dtype=torch.long, device=robot.device)
     steps = torch.zeros_like(outcome)
     observation, track = env.observe(), [(env.q.clone(), env.qd.clone())]
-    for _ in range(HORIZON):
-        observation, _, now = env.step(policy(observation))
+    braking = torch.zeros(count, dtype=torch.bool, device=robot.device)
+    for _ in range(HORIZON + BRAKING):
+        observation, _, now = env.step(policy(observation).masked_fill(braking[:, None], 0))
         live = outcome == RUNNING
         steps += live
+        braking |= now == REACHED
+        # Once braking, only a collision or standing still ends the motion.
+        still = (env.qd.abs() < 1e-6).all(1)
+        now = torch.where(braking & (now != COLLISION), torch.where(still, REACHED, RUNNING), now)
         outcome = torch.where(live, now, outcome)
         if record:
             track.append((env.q.clone(), env.qd.clone()))

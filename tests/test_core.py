@@ -83,6 +83,20 @@ def test_every_robot_gets_tasks_in_every_scene(name, place):
     assert (arm.hand(arm.frames(tasks["goal_pose"])) - tasks["goal"]).norm(dim=1).max() < 1e-4
 
 
+@pytest.mark.parametrize("name", ROBOTS)
+def test_brake_pose_is_where_the_arm_stops(name):
+    arm = robot.load(name)
+    env = ArmEnv(arm, 64)
+    generator = torch.Generator().manual_seed(4)
+    q = (arm.lower + arm.upper) / 2 + torch.zeros(64, 1)
+    v = (2 * torch.rand(64, arm.n, generator=generator) - 1) * arm.vmax * 0.9
+    wanted = env.brake_pose(q, v)
+    for _ in range(8):
+        new = env.next_speed(q, v, torch.zeros_like(v))
+        q, v = q + (v + new) / 2 * DT, new
+    assert v.abs().max() < 1e-6 and (q - wanted).abs().max() < 1e-4
+
+
 def test_outcomes():
     arm = robot.load(ROBOTS[0])
     tasks = scene.tasks(arm, 2, level=0)

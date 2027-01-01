@@ -1,7 +1,7 @@
 """Plan a motion and read old ones."""
 from fastapi import APIRouter, status
 
-from ..dependencies import Database, Limit, Offset, Service
+from ..dependencies import Database, Id, Limit, Offset, Service
 from ..schemas import Name, PlanIn, PlanOut, PlanSummary
 
 router = APIRouter(prefix="/plans", tags=["plans"])
@@ -25,10 +25,10 @@ def many(store: Database, limit: Limit = 20, offset: Offset = 0, robot: Name | N
 
 
 @router.get("/{id}")
-def one(id: int, store: Database) -> PlanOut:
+def one(id: Id, store: Database) -> PlanOut:
     return store.plan(id)
 
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete(id: int, store: Database) -> None:
+def delete(id: Id, store: Database) -> None:
     store.delete_plan(id)

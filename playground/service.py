@@ -68,6 +68,12 @@ class Playground:
         if name not in robots.names():  # also keeps paths out of names
             raise NotFound(f"no robot '{name}'")
 
+    def check(self, robot_name, scene):
+        """Raises NotFound unless both exist."""
+        self._check_robot(robot_name)
+        if scene not in self.scenes():
+            raise NotFound(f"no scene '{scene}'")
+
     def _boxes(self, arm, scene, seed):
         if scene == RANDOM_SCENE:
             generator = torch.Generator(arm.device).manual_seed(seed)
@@ -117,6 +123,8 @@ class Playground:
         return Plan(outcome, seconds, trajectory, np.round(hand, 5).tolist(), error)
 
     def _task(self, arm, scene, scene_seed, start, goal):
+        if np.linalg.norm(goal) > 10 * arm.reach:
+            raise Invalid(f"the goal is far outside the reach of {arm.reach:.2f} m")
         centre, half = self._boxes(arm, scene, scene_seed)
         task = {"centre": centre[None], "half": half[None],
                 "start": torch.tensor([start], dtype=torch.float32, device=arm.device),
@@ -129,7 +137,10 @@ class Playground:
 
     def _follow_policy(self, arm, algorithm, task):
         file = policies.path(algorithm, arm.name)
-        act = _policy(file, file.stat().st_mtime_ns, arm)
+        try:
+            act = _policy(file, file.stat().st_mtime_ns, arm)
+        except Exception as error:  # a damaged file can raise anything while it is read
+            raise Invalid(f"the saved policy cannot be used, train it again: {error}") from error
         outcome, steps, track = policies.rollout(act, arm, task, record=True)
         q, qd = (torch.cat(x).cpu().numpy() for x in zip(*track[:int(steps[0]) + 1]))
         return Trajectory.from_speeds(q, qd, DT), OUTCOMES[int(outcome[0])]

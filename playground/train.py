@@ -5,6 +5,7 @@
 import argparse
 import json
 import time
+from pathlib import Path
 
 import torch
 from stable_baselines3.common.callbacks import BaseCallback
@@ -80,10 +81,11 @@ def main():
     parser.add_argument("--scene", choices=scenes.names(), help="default: random scenes")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--file", type=Path, help="where checkpoints go; default: the policies folder")
     parser.add_argument("--no-evaluation", action="store_true")
     args = parser.parse_args()
     show = lambda row: print(json.dumps({k: round(v, 3) for k, v in row.items()}), flush=True)
-    file = train(args.robot, args.algorithm, args.minutes, show, args.scene, args.seed, args.device)
+    file = train(args.robot, args.algorithm, args.minutes, show, args.scene, args.seed, args.device, args.file)
     if args.no_evaluation:
         return
     robot = robots.load(args.robot, args.device)

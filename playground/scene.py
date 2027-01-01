@@ -46,6 +46,13 @@ def random_boxes(robot, count, level, generator):
     return torch.where(used[..., None], centre, torch.full_like(centre, FAR)), half
 
 
+def gap_only(robot, centres, box_centre, box_half):
+    """Gap from every sphere to its nearest obstacle (B, S)."""
+    over = (centres[:, :, None] - box_centre[:, None]).abs() - box_half[:, None]
+    gap = (over.clamp(min=0).square().sum(-1).sqrt() + over.amax(-1).clamp(max=0)).amin(-1)
+    return torch.where(robot.floor_mask, torch.minimum(gap, centres[..., 2]), gap) - robot.sphere_radius
+
+
 def obstacle_gap(robot, centres, box_centre, box_half):
     """Gap from every sphere to its nearest obstacle (B, S) and the direction to it (B, S, 3)."""
     offset = centres[:, :, None] - box_centre[:, None]
@@ -66,7 +73,7 @@ def obstacle_gap(robot, centres, box_centre, box_half):
 def clearance(robot, q, box_centre, box_half):
     """Smallest gap of the whole robot to obstacles, floor and itself (B,)."""
     centres = robot.spheres(robot.frames(q))
-    return torch.minimum(obstacle_gap(robot, centres, box_centre, box_half)[0].min(1).values, robot.self_gap(centres))
+    return torch.minimum(gap_only(robot, centres, box_centre, box_half).min(1).values, robot.self_gap(centres))
 
 
 def _free(robot, box_centre, box_half, generator, margin, tries=40):

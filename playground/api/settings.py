@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     data: Path = ROOT / "runs"
     database_url: str | None = None       # default: SQLite in the data folder
     device: str = "cpu"                   # for planning; training chooses its own
-    training_device: str = "cuda"
+    training_device: str | None = None    # default: the GPU if there is one
     allowed_hosts: list[str] = ["localhost", "127.0.0.1"]
     poll_seconds: float = 0.5             # how often live pages look for new progress
 

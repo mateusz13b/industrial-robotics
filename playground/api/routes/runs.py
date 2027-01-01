@@ -6,7 +6,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from ...errors import NotFound
 from ..database import RunStatus
-from ..dependencies import Config, Database, Limit, Offset, Queue, Service
+from ..dependencies import Config, Database, Id, Limit, Offset, Queue, Service, foreign
 from ..schemas import ProgressOut, RunIn, RunOut
 
 router = APIRouter(prefix="/runs", tags=["training"])
@@ -14,10 +14,8 @@ router = APIRouter(prefix="/runs", tags=["training"])
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 def create(request: RunIn, service: Service, queue: Queue) -> RunOut:
-    """Queue a training. The policy replaces the earlier one of the same robot and algorithm."""
-    service.methods(request.robot)
-    if request.scene not in service.scenes():
-        raise NotFound(f"no scene '{request.scene}'")
+    """Queue a training. If it ends well, its policy replaces the earlier one of the same robot and algorithm."""
+    service.check(request.robot, request.scene)
     return queue.submit(**request.model_dump())
 
 
@@ -27,27 +25,25 @@ def many(store: Database, limit: Limit = 20, offset: Offset = 0) -> list[RunOut]
 
 
 @router.get("/{id}")
-def one(id: int, store: Database) -> RunOut:
+def one(id: Id, store: Database) -> RunOut:
     return store.run(id)
 
 
 @router.get("/{id}/progress")
-def progress(id: int, store: Database) -> list[ProgressOut]:
+def progress(id: Id, store: Database) -> list[ProgressOut]:
     store.run(id)
     return store.progress(id)
 
 
 @router.post("/{id}/cancel")
-def cancel(id: int, queue: Queue) -> RunOut:
+def cancel(id: Id, queue: Queue) -> RunOut:
     return queue.cancel(id)
 
 
 @router.websocket("/{id}/live")
-async def live(socket: WebSocket, id: int, store: Database, settings: Config):
+async def live(socket: WebSocket, id: Id, store: Database, settings: Config):
     """Sends {"run": ...} when the status changes and {"progress": [...]} for new points; closes at the end."""
-    origin = socket.headers.get("origin")
-    if origin and origin.split("://")[-1] != socket.headers.get("host"):
-        # Browsers let any page open a WebSocket, so other sites are refused here.
+    if foreign(socket):
         return await socket.close(status.WS_1008_POLICY_VIOLATION)
     await socket.accept()
     # Reading notices a closed page even while there is nothing to send.

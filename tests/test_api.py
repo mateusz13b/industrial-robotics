@@ -18,16 +18,25 @@ NAME = robot.names()[0]
 POINT = {"seconds": 1, "steps": 10, "reached": .5, "collision": .25, "timeout": .25, "return": 1.5, "level": 0}
 
 
-def script(run, device):
+def script(run, file, device):
     """Instead of a training: seed 0 works, 1 crashes, 2 runs until it is stopped."""
     body = {0: "", 1: "raise SystemExit('out of memory')", 2: "time.sleep(60)"}[run.seed]
     return [sys.executable, "-c", f"import time\nprint('loading')\nprint({json.dumps(json.dumps(POINT))}, flush=True)\n{body}"]
 
 
+class Published(list):
+    """Records which policies would have been replaced."""
+
+    def append_pair(self, file, target):
+        self.append((file, target))
+
+
 @pytest.fixture
 def client(tmp_path):
+    published = Published()
     settings = Settings(data=tmp_path, allowed_hosts=["testserver"], poll_seconds=0.02)
-    app = create_app(settings, queue=lambda store, device: TrainingQueue(store, device, script))
+    app = create_app(settings, queue=lambda *args: TrainingQueue(*args, command=script, publish=published.append_pair))
+    app.state.published = published
     with TestClient(app) as client:
         yield client
 
@@ -105,11 +114,14 @@ def test_run_and_its_live_curve(client):
     assert messages[-1]["run"]["status"] == "done"
     assert sum(len(m.get("progress", [])) for m in messages) == 1
     assert client.get(f"/api/runs/{id}/progress").json()[0]["mean_return"] == 1.5
+    [(file, target)] = client.app.state.published
+    assert file.parent.name == str(id) and target.name == f"{NAME}-ppo.pt"
 
 
 def test_crashed_run_keeps_its_message(client):
     run = wait(client, start(client, 1), "failed")
     assert "out of memory" in run["error"] and run["finished_at"]
+    assert client.app.state.published == []                                 # the earlier policy stays
 
 
 def test_cancel_running_and_queued(client):
@@ -119,6 +131,7 @@ def test_cancel_running_and_queued(client):
     assert client.post(f"/api/runs/{queued}/cancel").json()["status"] == "cancelled"
     assert client.post(f"/api/runs/{running}/cancel").json()["status"] == "cancelled"
     assert client.post(f"/api/runs/{running}/cancel").status_code == 409
+    assert client.app.state.published == []                                 # the earlier policy stays
     wait(client, start(client, 0), "done")                                  # the queue goes on
     assert client.get(f"/api/runs/{running}").json()["status"] == "cancelled"
 
@@ -136,6 +149,76 @@ def test_other_websites_are_refused(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/api/runs/{start(client, 0)}/live", headers={"origin": "http://evil.example"}) as socket:
             socket.receive_json()
+
+
+def test_other_websites_cannot_cancel(client):
+    id = start(client, 2)
+    assert client.post(f"/api/runs/{id}/cancel", headers={"origin": "http://evil.example"}).status_code == 403
+    assert client.post(f"/api/runs/{id}/cancel", headers={"origin": "http://testserver"}).status_code == 200
+
+
+def test_live_of_an_unknown_run_and_huge_numbers(client):
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/api/runs/99/live") as socket:
+            socket.receive_json()
+    assert client.get("/api/runs/99999999999999999999").status_code == 422
+    assert client.get("/api/plans?offset=99999999999999999999").status_code == 422
+
+
+def test_page_may_leave_during_a_run(client):
+    id = start(client, 2)
+    with client.websocket_connect(f"/api/runs/{id}/live") as socket:
+        socket.receive_json()
+    assert client.get("/api/health").status_code == 200
+    client.post(f"/api/runs/{id}/cancel")
+
+
+def test_shutdown_stops_the_training_and_second_server_is_refused(tmp_path):
+    settings = Settings(data=tmp_path, allowed_hosts=["testserver"])
+    make = lambda: create_app(settings, queue=lambda *args: TrainingQueue(*args, command=script))
+    with TestClient(make()) as client:
+        id = start(client, 2)
+        wait(client, id, "running")
+        with pytest.raises(RuntimeError, match="another server"):
+            with TestClient(make()):
+                pass
+        assert client.get(f"/api/runs/{id}").json()["status"] == "running"
+    with TestClient(make()) as client:
+        run = client.get(f"/api/runs/{id}").json()
+        assert run["status"] == "failed" and "server stopped" in run["error"]
+
+
+def test_learned_policy_over_the_api(client, tmp_path, monkeypatch):
+    from playground import policy, train
+    monkeypatch.setattr(policy, "ROOT", tmp_path)
+    file = train.train(NAME, "ppo", 0.01, lambda row: None, device="cpu", arms=8, file=tmp_path / "run" / "policy.pt")
+    policy.publish(file, policy.path("ppo", NAME))
+    (tmp_path / "policies" / "stray.pt").write_text("")
+    assert {"name": "ppo", "kind": "policy"} in client.get(f"/api/robots/{NAME}/methods").json()
+    task = client.post("/api/tasks", json={"robot": NAME, "scene": "free"}).json()
+    request = {"robot": NAME, "scene": "free", "method": "ppo", **task}
+    assert client.post("/api/plans", json=request).json()["outcome"] in ("reached", "collision", "timeout")
+    assert client.post("/api/plans", json=request | {"goal": [1e300, 0, 0]}).status_code == 422
+    policy.path("ppo", NAME).write_bytes(b"broken")
+    response = client.post("/api/plans", json=request)
+    assert response.status_code == 422 and "train it again" in response.json()["detail"]
+
+
+def test_changing_the_runs_table_keeps_the_curves(tmp_path):
+    """What a later migration does to SQLite must not delete the progress of the runs."""
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    store = Store(connect(f"sqlite:///{tmp_path / 'x.db'}"))
+    run = store.add_run(robot=NAME, scene="random", algorithm="ppo", minutes=1, seed=0)
+    store.add_progress(run.id, POINT)
+    with store.sessions.kw["bind"].connect() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")               # as in migrations/env.py
+        connection.commit()
+        with connection.begin():
+            with Operations(MigrationContext.configure(connection)).batch_alter_table("runs", recreate="always") as batch:
+                batch.add_column(sa.Column("note", sa.String))
+    assert len(store.progress(run.id)) == 1
 
 
 def test_server_that_stopped_leaves_no_running_runs(tmp_path):
