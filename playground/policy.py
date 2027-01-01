@@ -6,7 +6,8 @@ import torch
 from sb3_contrib import TQC
 from stable_baselines3 import PPO, SAC, TD3
 
-from . import ROOT, scene as scenes
+from . import ROOT
+from . import scene as scenes
 from .env import DT, HORIZON, OUTCOMES, RUNNING, ArmEnv, TrainingEnv
 
 ALGORITHMS = {"ppo": PPO, "sac": SAC, "td3": TD3, "tqc": TQC}
@@ -31,8 +32,12 @@ def save(model, file, **about):
     file.parent.mkdir(parents=True, exist_ok=True)
     # Only the part that acts: critics are several times bigger and not needed afterwards.
     weights = {k: v.half().cpu() for k, v in model.policy.state_dict().items() if _acts(k)}
-    torch.save(weights, file)
-    file.with_suffix(".json").write_text(json.dumps(about, indent=1) + "\n")
+    # Written aside and moved, so a reader never sees half a file.
+    part = file.with_suffix(".part")
+    part.write_text(json.dumps(about, indent=1) + "\n")
+    part.replace(file.with_suffix(".json"))
+    torch.save(weights, part)
+    part.replace(file)
 
 
 def _acts(key):

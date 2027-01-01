@@ -9,7 +9,9 @@ import time
 import torch
 from stable_baselines3.common.callbacks import BaseCallback
 
-from . import policy as policies, robot as robots, scene as scenes
+from . import policy as policies
+from . import robot as robots
+from . import scene as scenes
 from .env import TrainingEnv
 
 # Many arms in parallel, so few steps of each: off-policy methods get several updates per round.
@@ -78,9 +80,12 @@ def main():
     parser.add_argument("--scene", choices=scenes.names(), help="default: random scenes")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--no-evaluation", action="store_true")
     args = parser.parse_args()
     show = lambda row: print(json.dumps({k: round(v, 3) for k, v in row.items()}), flush=True)
     file = train(args.robot, args.algorithm, args.minutes, show, args.scene, args.seed, args.device)
+    if args.no_evaluation:
+        return
     robot = robots.load(args.robot, args.device)
     policy = policies.load(file, robot)
     for name, boxes in [("random", None), *((s, scenes.load(s, robot)) for s in scenes.names())]:

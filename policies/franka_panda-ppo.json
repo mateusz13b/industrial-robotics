@@ -3,7 +3,7 @@
  "robot": "franka_panda",
  "scene": "random",
  "seed": 0,
- "minutes": 1.0,
- "steps": 2564096,
+ "minutes": 8.0,
+ "steps": 19124224,
  "level": 0
 }

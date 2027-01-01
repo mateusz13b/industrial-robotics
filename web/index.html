@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RL Playground</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.min.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+  "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/",
+  "urdf-loader": "https://cdn.jsdelivr.net/npm/urdf-loader@0.13.1/src/URDFLoader.js",
+  "uplot": "https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.esm.js"
+}}
+</script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<aside>
+  <h1>RL Playground</h1>
+  <label>Robot <select id="robot"></select></label>
+  <p id="note" class="quiet" hidden></p>
+  <div class="row">
+    <label>Scene <select id="scene"></select></label>
+    <button id="reroll" title="Another random scene" hidden>New scene</button>
+  </div>
+  <nav role="tablist">
+    <button role="tab" data-tab="plan" aria-selected="true">Plan</button>
+    <button role="tab" data-tab="learn" aria-selected="false">Learn</button>
+  </nav>
+
+  <section id="plan">
+    <button id="task">Random start and goal</button>
+    <p class="quiet">Drag the yellow ball to move the goal.</p>
+    <details><summary>Start pose</summary><div id="joints"></div></details>
+    <div class="row">
+      <label>Method <select id="method"></select></label>
+      <button id="go" class="primary">Plan</button>
+    </div>
+    <h2>Compare <small>up to three, same robot, scene and task</small></h2>
+    <div class="scroll"><table id="plans">
+      <thead><tr><th></th><th>Method</th><th>Result</th><th>Motion, s</th><th>Planning, s</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <p id="empty" class="quiet">Nothing planned yet.</p>
+  </section>
+
+  <section id="learn" hidden>
+    <div class="row">
+      <label>Algorithm <select id="algorithm"></select></label>
+      <label>Minutes <input id="minutes" type="number" value="10" min="0.5" max="240" step="0.5"></label>
+    </div>
+    <p class="quiet">Trains on random scenes with the robot chosen above and replaces its earlier policy of this algorithm.</p>
+    <button id="train" class="primary">Train</button>
+    <h2>Runs</h2>
+    <div class="scroll"><table id="runs">
+      <thead><tr><th>#</th><th>Robot</th><th>Algorithm</th><th>Status</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+  <p id="message" role="status"></p>
+</aside>
+
+<main>
+  <div id="view"></div>
+  <div id="player">
+    <button id="play">Play</button>
+    <input id="time" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time">
+    <output id="clock">0.00 s</output>
+  </div>
+  <div id="charts-plan" class="charts">
+    <div class="bar">
+      <label>Show <select id="quantity">
+        <option value="q">joint angle, rad</option>
+        <option value="qd">joint speed, rad/s</option>
+        <option value="qdd">joint acceleration, rad/s²</option>
+      </select></label>
+      <span id="legend"></span>
+      <span class="quiet">dashed: limits</span>
+    </div>
+    <div id="joint-charts" class="grid"></div>
+  </div>
+  <div id="charts-learn" class="charts" hidden>
+    <div class="bar"><strong id="run-title">Choose a run</strong><span id="level" class="quiet"></span></div>
+    <div id="curve"></div>
+  </div>
+</main>
+</body>
+</html>
