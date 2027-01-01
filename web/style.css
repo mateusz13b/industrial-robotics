@@ -50,3 +50,7 @@ td button { padding: 2px 7px; font-size: 12px; }
 .u-title { font-size: 12px; font-weight: 400; color: var(--quiet); text-align: left; }
 .u-legend { font-size: 11px; color: var(--quiet); text-align: left; }
 @media (max-width: 800px) { body { grid-template-columns: 1fr; height: auto; } main { height: 100vh; order: -1; } }
+.check { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+#metrics { margin-top: 12px; }
+#metrics td:not(:first-child), #metrics th:not(:first-child) { text-align: right; }
+.bad { color: #ff9d9d; }

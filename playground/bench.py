@@ -17,7 +17,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import ROOT, metrics, policy as policies, robot as robots, scene as scenes
+from . import ROOT, metrics
+from . import policy as policies
+from . import robot as robots
+from . import scene as scenes
 from .env import DT, OUTCOMES, TOLERANCE
 from .planners import PLANNERS
 from .trajectory import Trajectory

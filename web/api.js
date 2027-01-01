@@ -22,6 +22,7 @@ export const randomTask = body => call("POST", "/tasks", body);
 export const plan = body => call("POST", "/plans", body);
 export const runs = () => get("/runs");
 export const train = body => call("POST", "/runs", body);
+export const preview = (id, body) => call("POST", `/runs/${id}/preview`, body);
 export const cancel = id => call("POST", `/runs/${id}/cancel`);
 
 /** Calls onMessage for every change of a run until it ends. Returns a function that stops listening. */

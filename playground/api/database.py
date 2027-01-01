@@ -57,6 +57,8 @@ class PlanRow(Base):
     planning_seconds: Mapped[float]
     duration: Mapped[float | None]
     goal_error: Mapped[float | None]
+    verdict: Mapped[str | None] = mapped_column(String(128))
+    metrics: Mapped[dict | None] = mapped_column(JSON)
     trajectory: Mapped[dict | None] = mapped_column(JSON, deferred=True)
     hand_path: Mapped[list | None] = mapped_column(JSON, deferred=True)
 

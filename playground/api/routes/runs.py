@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from ...errors import NotFound
 from ..database import RunStatus
 from ..dependencies import Config, Database, Id, Limit, Offset, Queue, Service, foreign
-from ..schemas import ProgressOut, RunIn, RunOut
+from ..schemas import PreviewIn, PreviewOut, ProgressOut, RunIn, RunOut
 
 router = APIRouter(prefix="/runs", tags=["training"])
 
@@ -33,6 +33,19 @@ def one(id: Id, store: Database) -> RunOut:
 def progress(id: Id, store: Database) -> list[ProgressOut]:
     store.run(id)
     return store.progress(id)
+
+
+@router.post("/{id}/preview")
+def preview(id: Id, request: PreviewIn, service: Service, store: Database, queue: Queue) -> PreviewOut:
+    """What the newest checkpoint of a run does with one task. Nothing is stored."""
+    run, file = store.run(id), queue.checkpoint(id)
+    if not file.exists():
+        raise NotFound(f"run {id} has no checkpoint yet")
+    place = {"scene": request.scene, "scene_seed": request.scene_seed}
+    task = service.random_task(run.robot, **place, seed=request.seed)
+    plan = service.plan(run.robot, method=run.algorithm, **place, **task, checkpoint=file)
+    return {"boxes": service.boxes(run.robot, **place), "goal": task["goal"], "outcome": plan.outcome,
+            "trajectory": plan.trajectory.to_dict(), "hand_path": plan.hand_path}
 
 
 @router.post("/{id}/cancel")

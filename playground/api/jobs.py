@@ -55,6 +55,9 @@ class TrainingQueue:
         self._wake.set()
         return run
 
+    def checkpoint(self, id):
+        return self.folder / str(id) / "policy.pt"
+
     def cancel(self, id):
         run = self.store.run(id)
         if not self.store.move_run(id, RunStatus.QUEUED, RunStatus.CANCELLED) \
@@ -83,7 +86,7 @@ class TrainingQueue:
 
     def _execute(self, run):
         log.info("run %s starts: %s %s", run.id, run.robot, run.algorithm)
-        file, error = self.folder / str(run.id) / "policy.pt", STOPPED
+        file, error = self.checkpoint(run.id), STOPPED
         try:
             with self._lock:
                 if self._stop.is_set():

@@ -86,6 +86,7 @@ def test_plan_is_stored_and_deleted(client, tmp_path, monkeypatch):
     plan = client.post("/api/plans", json=request)
     assert plan.status_code == 201
     plan = plan.json()
+    assert plan["verdict"] == "ok" and plan["metrics"]["hand_distance"] == pytest.approx(0, abs=1e-5)
     assert plan["duration"] == pytest.approx(0.2) and len(plan["hand_path"]) == 3
     assert client.get(f"/api/plans/{plan['id']}").json() == plan
     assert "trajectory" not in client.get(f"/api/plans?robot={NAME}").json()[0]
@@ -199,6 +200,11 @@ def test_learned_policy_over_the_api(client, tmp_path, monkeypatch):
     request = {"robot": NAME, "scene": "free", "method": "ppo", **task}
     assert client.post("/api/plans", json=request).json()["outcome"] in ("reached", "collision", "timeout")
     assert client.post("/api/plans", json=request | {"goal": [1e300, 0, 0]}).status_code == 422
+    run = start(client, 0)
+    assert client.post(f"/api/runs/{run}/preview", json={}).status_code == 404
+    policy.publish(file, client.app.state.queue.checkpoint(run))
+    shown = client.post(f"/api/runs/{run}/preview", json={"scene": "wall"}).json()
+    assert len(shown["boxes"]) == 1 and len(shown["hand_path"]) == len(shown["trajectory"]["t"])
     policy.path("ppo", NAME).write_bytes(b"broken")
     response = client.post("/api/plans", json=request)
     assert response.status_code == 422 and "train it again" in response.json()["detail"]

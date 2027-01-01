@@ -8,10 +8,11 @@ import numpy as np
 import torch
 import yaml
 
-from . import ROOT
+from . import ROOT, metrics
 from . import policy as policies
 from . import robot as robots
 from . import scene as scenes
+from .check import judge_of
 from .env import DT, OUTCOMES
 from .errors import Invalid, NotFound
 from .planners import PLANNERS
@@ -27,6 +28,8 @@ class Plan:
     trajectory: Trajectory | None
     hand_path: list | None          # (T, 3) metres
     goal_error: float | None        # metres, at the end
+    verdict: str | None             # of the judge: ok, or what is wrong
+    metrics: dict | None
 
 
 class Playground:
@@ -85,9 +88,11 @@ class Playground:
 
     def boxes(self, robot_name, scene, scene_seed=0):
         """Boxes of a scene in metres, for drawing."""
-        centre, half = self._boxes(self.robot(robot_name), scene, scene_seed)
-        return [{"centre": c, "size": (2 * np.array(h)).tolist()}
-                for c, h in zip(centre.tolist(), half.tolist()) if c[0] < scenes.FAR / 2]
+        return self._visible(*self._boxes(self.robot(robot_name), scene, scene_seed))
+
+    @staticmethod
+    def _visible(centre, half):
+        return [{"centre": c, "size": [2 * x for x in h]} for c, h in zip(centre.tolist(), half.tolist()) if c[0] < scenes.FAR / 2]
 
     def random_task(self, robot, scene, scene_seed=0, seed=0):
         """A start pose and a goal point that some free pose reaches."""
@@ -101,26 +106,33 @@ class Playground:
 
     # Planning
 
-    def plan(self, robot, scene, method, start, goal, scene_seed=0, seed=0):
+    def plan(self, robot, scene, method, start, goal, scene_seed=0, seed=0, checkpoint=None):
+        """checkpoint: a policy file to use instead of the published one, to watch a training."""
         arm = self.robot(robot)
-        if method not in [m["name"] for m in self.methods(robot)]:
+        if checkpoint is None and method not in [m["name"] for m in self.methods(robot)]:
             raise NotFound(f"no method '{method}' for robot '{robot}'")
         if len(start) != arm.n:
             raise Invalid(f"start needs {arm.n} joint angles, got {len(start)}")
         with self._lock:
             task = self._task(arm, scene, scene_seed, start, goal)
+            planner = PLANNERS.get(method) if checkpoint is None else None
+            act = None if planner else self._load_policy(arm, checkpoint or policies.path(method, robot))
             begin = time.perf_counter()
-            if method in PLANNERS:
-                trajectory = PLANNERS[method](arm, task, seed)
+            if planner:
+                trajectory = planner(arm, task, seed)
                 outcome = "reached" if trajectory else "no_path"
             else:
-                trajectory, outcome = self._follow_policy(arm, method, task)
+                trajectory, outcome = self._follow_policy(arm, act, task)
             seconds = time.perf_counter() - begin
             if trajectory is None:
-                return Plan(outcome, seconds, None, None, None)
+                return Plan(outcome, seconds, None, None, None, None, None)
             hand = arm.hand(arm.frames(torch.tensor(trajectory.q, dtype=torch.float32, device=arm.device))).cpu().numpy()
+            measured = metrics.measure(arm, trajectory, task["centre"][0], task["half"][0])
+            # The judge keeps one simulation per robot, so it needs the lock too.
+            verdict = judge_of(robot).judge(trajectory, self._visible(task["centre"][0], task["half"][0]), arm.amax.cpu().numpy())
         error = float(np.linalg.norm(hand[-1] - np.asarray(goal)))
-        return Plan(outcome, seconds, trajectory, np.round(hand, 5).tolist(), error)
+        text = "ok" if verdict.ok else f"{verdict.problem}: {verdict.where} at {verdict.time:.2f} s"
+        return Plan(outcome, seconds, trajectory, np.round(hand, 5).tolist(), error, text, measured)
 
     def _task(self, arm, scene, scene_seed, start, goal):
         if np.linalg.norm(goal) > 10 * arm.reach:
@@ -135,12 +147,15 @@ class Playground:
             raise Invalid("start pose is in collision")
         return task
 
-    def _follow_policy(self, arm, algorithm, task):
-        file = policies.path(algorithm, arm.name)
+    @staticmethod
+    def _load_policy(arm, file):
         try:
-            act = _policy(file, file.stat().st_mtime_ns, arm)
+            return _policy(file, file.stat().st_mtime_ns, arm)
         except Exception as error:  # a damaged file can raise anything while it is read
             raise Invalid(f"the saved policy cannot be used, train it again: {error}") from error
+
+    @staticmethod
+    def _follow_policy(arm, act, task):
         outcome, steps, track = policies.rollout(act, arm, task, record=True)
         q, qd = (torch.cat(x).cpu().numpy() for x in zip(*track[:int(steps[0]) + 1]))
         return Trajectory.from_speeds(q, qd, DT), OUTCOMES[int(outcome[0])]

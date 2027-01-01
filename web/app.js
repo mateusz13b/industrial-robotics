@@ -9,6 +9,13 @@ const COLORS = ["--series-1", "--series-2", "--series-3"].map(n => getComputedSt
 const state = { robot: null, sceneSeed: 0, taskSeed: 0, start: [], goal: [], plans: [], time: 0, playing: false, charts: [] };
 const view = new View($("view"), goal => { state.goal = goal; clearPlans(); });
 
+// Name, unit, factor and digits of the numbers in the comparison.
+const METRICS = [
+  ["hand_distance", "hand path, m", 1, 2], ["joint_distance", "joint path, rad", 1, 1], ["acceleration_extrema", "acceleration extrema", 1, 0],
+  ["rms_jerk", "RMS jerk, rad/s³", 1, 0], ["top_hand_speed", "top hand speed, m/s", 1, 2], ["speed_share", "top joint speed, % of limit", 100, 0],
+  ["acceleration_share", "top acceleration, % of assumed limit", 100, 0], ["clearance", "clearance, mm", 1000, 0],
+];
+
 // Small helpers
 
 function say(text, error = false) {
@@ -111,9 +118,15 @@ function showPlans() {
     const swatch = document.createElement("span");
     swatch.className = "swatch";
     swatch.style.background = plan.color;
-    return row([swatch, plan.method, plan.outcome.replace("_", " "), plan.duration?.toFixed(2) ?? "–", plan.planning_seconds.toFixed(3),
+    const result = document.createElement("span"), bad = plan.outcome !== "reached" || plan.verdict !== "ok";
+    result.textContent = plan.outcome !== "reached" ? plan.outcome : bad ? `refused, ${plan.verdict}` : "✓ reached";
+    result.classList.toggle("bad", bad);
+    return row([swatch, plan.method, result, plan.duration?.toFixed(2) ?? "–", plan.planning_seconds.toFixed(3),
       button("Hide", () => { state.plans = state.plans.filter(p => p !== plan); showPlans(); })]);
   }));
+  const head = row(["", ...plans.map(p => p.method)]);
+  $("metrics").replaceChildren(...plans.length ? [head, ...METRICS.map(([key, name, factor, digits]) =>
+    row([name, ...plans.map(p => (factor * p.metrics[key]).toFixed(digits))]))] : []);
   state.end = Math.max(0, ...plans.map(p => p.duration));
   $("time").max = state.end || 1;
   drawCharts();
@@ -136,11 +149,14 @@ function drawCharts() {
   joints.forEach((joint, i) => {
     const parent = document.createElement("div");
     $("joint-charts").append(parent);
-    const limits = { q: [lower[i], upper[i]], qd: [-max_speed[i], max_speed[i]], qdd: [-max_acceleration[i], max_acceleration[i]] }[key];
-    const lines = plans.map(p => ({ label: p.method, color: p.color, t: p.trajectory.t, y: p.trajectory[key].map(r => r[i]) }));
+    const limits = { q: [lower[i], upper[i]], qd: [-max_speed[i], max_speed[i]], qdd: [-max_acceleration[i], max_acceleration[i]], jerk: [] }[key];
+    const lines = plans.map(p => ({ label: p.method, color: p.color, t: p.trajectory.t, y: key === "jerk" ? jerk(p.trajectory, i) : p.trajectory[key].map(r => r[i]) }));
     state.charts.push(jointChart(parent, `J${i + 1}  ${joint}`, lines, limits, "joints"));
   });
 }
+
+/** Change of the acceleration of one joint. */
+const jerk = ({ t, qdd }, i) => t.map((_, k) => k ? (qdd[k][i] - qdd[k - 1][i]) / (t[k] - t[k - 1]) : 0);
 
 function anglesAt({ t, q }, time) {
   if (time >= t.at(-1)) return q.at(-1);
@@ -184,6 +200,27 @@ async function listRuns() {
   }));
 }
 
+/** The robot of the page does one random task with the newest checkpoint. */
+let trying = false;
+async function tryCheckpoint(run) {
+  if (trying || state.playing || !$("watch").checked || $("learn").hidden || run.robot !== state.robot.name) return;
+  trying = true;
+  try {
+    const seed = Math.floor(Math.random() * 1e6);
+    const shown = await api.preview(run.id, { scene: "random", scene_seed: seed, seed });
+    if ($("learn").hidden) return;
+    view.setBoxes(shown.boxes);
+    view.setGoal(shown.goal);
+    state.plans = [{ ...shown, method: run.algorithm, duration: shown.trajectory.t.at(-1), color: COLORS[0], preview: true }];
+    view.show([{ color: COLORS[0], handPath: shown.hand_path }]);
+    state.end = state.plans[0].duration;
+    $("time").max = state.end;
+    state.playing = true;
+    setTime(0);
+    $("level").dataset.try = `this try: ${shown.outcome}`;
+  } catch (error) { if (!/no checkpoint/.test(error.message)) say(error.message, true); } finally { trying = false; }
+}
+
 function showRun(run) {
   stopWatching();
   curve?.destroy();
@@ -200,8 +237,9 @@ function showRun(run) {
     }
     if (message.progress) {
       rows.push(...message.progress);
+      tryCheckpoint(run);
       if (curve) curve.setData(curveData(rows)); else curve = learningCurve($("curve"), rows);
-      $("level").textContent = `up to ${rows.at(-1).level} boxes, ${(rows.at(-1).steps / 1e6).toFixed(1)} million steps`;
+      $("level").textContent = `up to ${rows.at(-1).level} boxes, ${(rows.at(-1).steps / 1e6).toFixed(1)} million steps` + ($("level").dataset.try ? `, ${$("level").dataset.try}` : "");
     }
   });
 }
@@ -209,7 +247,9 @@ function showRun(run) {
 function openTab(name) {
   for (const tab of document.querySelectorAll("[role=tab]")) tab.setAttribute("aria-selected", tab.dataset.tab === name);
   for (const part of ["plan", "learn"]) $(part).hidden = $(`charts-${part}`).hidden = part !== name;
-  if (name === "plan") { drawCharts(); setTime(state.time); } else act($("train"), listRuns);
+  if (name === "plan") {
+    if (state.plans.some(p => p.preview)) act($("task"), chooseScene); else { drawCharts(); setTime(state.time); }
+  } else act($("train"), listRuns);
 }
 
 // Start

@@ -93,6 +93,8 @@ class PlanSummary(Out):
     planning_seconds: float
     duration: float | None
     goal_error: float | None
+    verdict: str | None
+    metrics: dict[str, float] | None
 
 
 class TrajectoryOut(Out):
@@ -107,6 +109,21 @@ class PlanOut(PlanSummary):
     goal: list[float]
     trajectory: TrajectoryOut | None
     hand_path: list[list[float]] | None
+
+
+class PreviewIn(BaseModel):
+    """A task to try with the newest checkpoint of a run."""
+    scene: Name = "random"
+    scene_seed: Seed = 0
+    seed: Seed = 0
+
+
+class PreviewOut(Out):
+    boxes: list[Box]
+    goal: list[float]
+    outcome: str
+    trajectory: TrajectoryOut
+    hand_path: list[list[float]]
 
 
 class RunIn(BaseModel):

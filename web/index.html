@@ -45,6 +45,7 @@
       <thead><tr><th></th><th>Method</th><th>Result</th><th>Motion, s</th><th>Planning, s</th><th></th></tr></thead>
       <tbody></tbody>
     </table></div>
+    <div class="scroll"><table id="metrics"></table></div>
     <p id="empty" class="quiet">Nothing planned yet.</p>
   </section>
 
@@ -55,6 +56,7 @@
     </div>
     <p class="quiet">Trains on random scenes with the robot chosen above and replaces its earlier policy of this algorithm.</p>
     <button id="train" class="primary">Train</button>
+    <label class="check"><input id="watch" type="checkbox" checked> Show the robot trying after every checkpoint</label>
     <h2>Runs</h2>
     <div class="scroll"><table id="runs">
       <thead><tr><th>#</th><th>Robot</th><th>Algorithm</th><th>Status</th><th></th></tr></thead>
@@ -77,6 +79,7 @@
         <option value="q">joint angle, rad</option>
         <option value="qd">joint speed, rad/s</option>
         <option value="qdd">joint acceleration, rad/s²</option>
+        <option value="jerk">joint jerk, rad/s³</option>
       </select></label>
       <span id="legend"></span>
       <span class="quiet">dashed: limits</span>

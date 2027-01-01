@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import torch
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .. import ROOT
