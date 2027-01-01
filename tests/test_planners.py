@@ -9,11 +9,6 @@ from playground.retime import fastest, spline
 from playground.trajectory import Trajectory
 
 
-def boxes_of(task):
-    return [{"centre": c, "size": [2 * x for x in h]} for c, h in zip(task["centre"][0].tolist(), task["half"][0].tolist())
-            if c[0] < scene.FAR / 2]
-
-
 @pytest.mark.parametrize("seed", range(20))
 def test_fastest_keeps_the_limits_and_uses_them(seed):
     rng = np.random.default_rng(seed)
@@ -47,7 +42,7 @@ def test_rrt_connect_on_every_robot(name):
             hand = arm.hand(arm.frames(torch.tensor(motion.q[-1:], dtype=torch.float32)))[0]
             assert (hand - task["goal"][0]).norm() < 0.01 * arm.reach
             assert np.allclose(motion.q[0], task["start"][0], atol=1e-5)
-            solved += check.judge_of(name).judge(motion, boxes_of(task), arm.amax.numpy()).ok
+            solved += check.judge_of(name).judge(motion, scene.to_boxes(task["boxes"][0]), arm.amax.numpy()).ok
     assert solved >= 2
 
 

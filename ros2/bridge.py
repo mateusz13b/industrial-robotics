@@ -80,7 +80,10 @@ class Bridge(Node):
         place = lambda m, p: (setattr(m.pose.position, "x", p[0]), setattr(m.pose.position, "y", p[1]), setattr(m.pose.position, "z", p[2]))
         out = MarkerArray()
         for box in boxes:
-            place(marker(Marker.CUBE, (0.54, 0.5, 0.45, 0.6), box["size"]), box["centre"])
+            cube = marker(Marker.CUBE, (0.54, 0.5, 0.45, 0.6), box["size"])
+            place(cube, box["centre"])
+            turn = cube.pose.orientation
+            turn.x, turn.y, turn.z, turn.w = box["turn"]
         place(marker(Marker.SPHERE, (1.0, 0.82, 0.24, 1.0), (0.04, 0.04, 0.04)), self.plan["goal"])
         line = marker(Marker.LINE_STRIP, (0.2, 0.55, 0.93, 1.0), (0.005, 0, 0))
         line.points = [Point(x=x, y=y, z=z) for x, y, z in self.plan["hand_path"]]

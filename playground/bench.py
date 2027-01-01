@@ -30,10 +30,6 @@ PLACES = ["random", *scenes.names()]
 PATIENCE = 60.0  # s of search before a task is called unsolvable
 
 
-def boxes_of(centre, half):
-    return [{"centre": c, "size": [2 * x for x in h]} for c, h in zip(centre.tolist(), half.tolist()) if c[0] < scenes.FAR / 2]
-
-
 def _judge(job):
     from .check import judge_of
     name, motion, boxes, amax = job
@@ -61,7 +57,7 @@ def run(robot_name, place, count, first_seed, methods, slow_count, pool, device)
     arm = robots.load(robot_name, device)
     boxes = None if place == "random" else scenes.load(place, arm)
     seed = first_seed + 1000 * robots.names().index(robot_name) + PLACES.index(place)
-    tasks = scenes.tasks(arm, count, scenes.MAX_BOXES, boxes, seed)
+    tasks = scenes.tasks(arm, count, scenes.RANDOM_BOXES, boxes, seed)
     task = lambda i: {k: v[i:i + 1] for k, v in tasks.items() if k != "goal_pose"}
     rows, motions = [], []
 
@@ -87,10 +83,10 @@ def run(robot_name, place, count, first_seed, methods, slow_count, pool, device)
     good = [r for r, m in zip(rows, motions) if r["outcome"] == "reached"]
     moved = [m for r, m in zip(rows, motions) if r["outcome"] == "reached"]
     amax = arm.amax.cpu().numpy()
-    jobs = [(robot_name, m, boxes_of(tasks["centre"][r["task"]], tasks["half"][r["task"]]), amax) for r, m in zip(good, moved)]
+    jobs = [(robot_name, m, scenes.to_boxes(tasks["boxes"][r["task"]]), amax) for r, m in zip(good, moved)]
     for row, motion, verdict in zip(good, moved, pool.map(_judge, jobs, chunksize=8)):
         i = row["task"]
-        row |= metrics.measure(arm, motion, tasks["centre"][i], tasks["half"][i])
+        row |= metrics.measure(arm, motion, tasks["boxes"][i])
         end = arm.hand(arm.frames(torch.tensor(motion.q[-1:], dtype=torch.float32, device=device)))[0]
         row["goal_error"] = float((end - tasks["goal"][i]).norm()) / arm.reach
         row["judge"] = verdict

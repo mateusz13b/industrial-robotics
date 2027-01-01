@@ -24,7 +24,7 @@ class ArmEnv:
     Limits of position, speed and acceleration hold by construction, whatever the action is.
     """
 
-    def __init__(self, robot, count, compiled=False):
+    def __init__(self, robot, count, compiled=False, boxes=scenes.RANDOM_BOXES):
         self.robot, self.count, self.device = robot, count, robot.device
         links = robot.sphere_link.unique()[1:]  # without the base
         # Spheres of every link, as one table; short rows repeat their last sphere.
@@ -36,12 +36,12 @@ class ArmEnv:
         self.obs_size = 7 * robot.n + 9 + 4 * len(links) + 1
         z = lambda *s: torch.zeros(count, *s, device=self.device)
         self.q, self.qd, self.push, self.action = (z(robot.n) for _ in range(4))
-        self.goal, self.centre, self.half = z(3), z(scenes.MAX_BOXES, 3), z(scenes.MAX_BOXES, 3)
+        self.goal, self.boxes = z(3), z(boxes, 15)
         self.steps, self.distance = z().long(), z()
 
     def set_tasks(self, which, tasks):
         self.q[which], self.goal[which] = tasks["start"], tasks["goal"]
-        self.centre[which], self.half[which] = tasks["centre"], tasks["half"]
+        self.boxes[which] = tasks["boxes"]
         self.qd[which] = self.push[which] = self.action[which] = 0
         self.steps[which] = 0
         frames = self.robot.frames(self.q[which])
@@ -69,12 +69,12 @@ class ArmEnv:
         frames = self.robot.frames(q)
         centres = self.robot.spheres(frames)
         return self._features(q, self.qd[which], self.push[which], self.action[which], frames, centres, self.robot.self_gap(centres),
-                              self.goal[which], self.centre[which], self.half[which])
+                              self.goal[which], self.boxes[which])
 
-    def _features(self, q, qd, push, action, frames, centres, self_gap, goal, box_centre, box_half):
+    def _features(self, q, qd, push, action, frames, centres, self_gap, goal, boxes):
         r = self.robot
         hand = r.hand(frames)
-        gap, direction = scenes.obstacle_gap(r, centres, box_centre, box_half)
+        gap, direction = scenes.obstacle_gap(r, centres, boxes)
         # The nearest sphere of every link: how far its obstacle is and in which direction.
         by_link = gap[:, self.members]
         near, which = by_link.min(-1)
@@ -89,7 +89,7 @@ class ArmEnv:
             to_goal, to_goal / length.clamp(min=0.05), (hand - r.shoulder) / r.reach,
             (self_gap[:, None] / r.reach / 0.3).clamp(-1, 1), near], 1)
 
-    def _advance(self, q, qd, push, action_before, action, distance, steps, goal, box_centre, box_half):
+    def _advance(self, q, qd, push, action_before, action, distance, steps, goal, boxes):
         """One decision as a pure function of tensors, so that it can be compiled. push: the last acceleration."""
         r, count = self.robot, len(q)
         action = action.clamp(-1, 1) * FOLLOW + action_before * (1 - FOLLOW)
@@ -98,7 +98,7 @@ class ArmEnv:
         t = torch.arange(1, CHECKS + 1, device=q.device)[:, None, None] * DT / CHECKS
         frames = r.frames((q + qd * t + a * t * t / 2).reshape(-1, r.n))
         centres = r.spheres(frames)
-        gap = scenes.gap_only(r, centres, box_centre.repeat(CHECKS, 1, 1), box_half.repeat(CHECKS, 1, 1))
+        gap = scenes.gap_only(r, centres, boxes.repeat(CHECKS, 1, 1))
         gap = gap.amin(1).view(CHECKS, count).amin(0)
         q = q + (qd + v) / 2 * DT
         frames, centres = frames[-count:], centres[-count:]
@@ -125,12 +125,12 @@ class ArmEnv:
             # Jerk: an arm that shakes is no use on a real robot.
             -JERK * ((a - push) / r.amax).square().mean(1),
         ])
-        features = self._features(q, v, a, action, frames, centres, self_gap, goal, box_centre, box_half)
+        features = self._features(q, v, a, action, frames, centres, self_gap, goal, boxes)
         return q, v, a, action, distance, outcome, terms, features
 
     def step(self, action):
         self.q, self.qd, self.push, self.action, self.distance, outcome, terms, features = (x.clone() for x in self.advance(
-            self.q, self.qd, self.push, self.action, action, self.distance, self.steps, self.goal, self.centre, self.half))
+            self.q, self.qd, self.push, self.action, action, self.distance, self.steps, self.goal, self.boxes))
         self.steps = self.steps + 1
         self.terms = dict(zip(TERMS, terms))
         return features, terms.sum(0), outcome
@@ -139,8 +139,8 @@ class ArmEnv:
 class TrainingEnv(VecEnv):
     """ArmEnv for Stable-Baselines3, with tasks that get harder as the policy gets better."""
 
-    def __init__(self, robot, count, max_level=scenes.MAX_BOXES, boxes=None, seed=0, compiled=False):
-        self.arm, self.boxes, self.seed_ = ArmEnv(robot, count, compiled), boxes, seed
+    def __init__(self, robot, count, max_level=scenes.RANDOM_BOXES, boxes=None, seed=0, compiled=False):
+        self.arm, self.boxes, self.seed_ = ArmEnv(robot, count, compiled, scenes.RANDOM_BOXES if boxes is None else len(boxes)), boxes, seed
         self.pool_size = 5 * count
         self.max_level = 0 if boxes is not None else max_level
         self.level, self.pools, self.recent = 0, {}, []

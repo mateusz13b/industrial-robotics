@@ -80,19 +80,14 @@ class Playground:
     def _boxes(self, arm, scene, seed):
         if scene == RANDOM_SCENE:
             generator = torch.Generator(arm.device).manual_seed(seed)
-            centre, half = scenes.random_boxes(arm, 1, scenes.MAX_BOXES, generator)
-            return centre[0], half[0]
+            return scenes.random_boxes(arm, 1, scenes.RANDOM_BOXES, generator)[0]
         if scene not in scenes.names():
             raise NotFound(f"no scene '{scene}'")
         return scenes.load(scene, arm)
 
     def boxes(self, robot_name, scene, scene_seed=0):
         """Boxes of a scene in metres, for drawing."""
-        return self._visible(*self._boxes(self.robot(robot_name), scene, scene_seed))
-
-    @staticmethod
-    def _visible(centre, half):
-        return [{"centre": c, "size": [2 * x for x in h]} for c, h in zip(centre.tolist(), half.tolist()) if c[0] < scenes.FAR / 2]
+        return scenes.to_boxes(self._boxes(self.robot(robot_name), scene, scene_seed))
 
     def random_task(self, robot, scene, scene_seed=0, seed=0):
         """A start pose and a goal point that some free pose reaches."""
@@ -127,9 +122,9 @@ class Playground:
             if trajectory is None:
                 return Plan(outcome, seconds, None, None, None, None, None)
             hand = arm.hand(arm.frames(torch.tensor(trajectory.q, dtype=torch.float32, device=arm.device))).cpu().numpy()
-            measured = metrics.measure(arm, trajectory, task["centre"][0], task["half"][0])
+            measured = metrics.measure(arm, trajectory, task["boxes"][0])
             # The judge keeps one simulation per robot, so it needs the lock too.
-            verdict = judge_of(robot).judge(trajectory, self._visible(task["centre"][0], task["half"][0]), arm.amax.cpu().numpy())
+            verdict = judge_of(robot).judge(trajectory, scenes.to_boxes(task["boxes"][0]), arm.amax.cpu().numpy())
         error = float(np.linalg.norm(hand[-1] - np.asarray(goal)))
         text = "ok" if verdict.ok else f"{verdict.problem}: {verdict.where} at {verdict.time:.2f} s"
         return Plan(outcome, seconds, trajectory, np.round(hand, 5).tolist(), error, text, measured)
@@ -137,13 +132,12 @@ class Playground:
     def _task(self, arm, scene, scene_seed, start, goal):
         if np.linalg.norm(goal) > 10 * arm.reach:
             raise Invalid(f"the goal is far outside the reach of {arm.reach:.2f} m")
-        centre, half = self._boxes(arm, scene, scene_seed)
-        task = {"centre": centre[None], "half": half[None],
+        task = {"boxes": self._boxes(arm, scene, scene_seed)[None],
                 "start": torch.tensor([start], dtype=torch.float32, device=arm.device),
                 "goal": torch.tensor([goal], dtype=torch.float32, device=arm.device)}
         if ((task["start"] < arm.lower - 1e-4) | (task["start"] > arm.upper + 1e-4)).any():
             raise Invalid("start pose is outside the joint limits")
-        if scenes.clearance(arm, task["start"], task["centre"], task["half"])[0] < 0:
+        if scenes.clearance(arm, task["start"], task["boxes"])[0] < 0:
             raise Invalid("start pose is in collision")
         return task
 

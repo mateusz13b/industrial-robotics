@@ -79,11 +79,12 @@ export class View {
 
   setBoxes(boxes) {
     this.boxes.clear();
-    for (const { centre, size } of boxes) {
+    for (const { centre, size, turn } of boxes) {
       const geometry = new THREE.BoxGeometry(...size);
       const box = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x8a7f72, transparent: true, opacity: 0.55 }));
       box.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({ color: 0xcfc4b4 })));
       box.position.set(...centre);
+      box.quaternion.set(...turn);
       this.boxes.add(box);
     }
   }

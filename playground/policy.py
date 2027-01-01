@@ -83,7 +83,7 @@ def rollout(policy, robot, tasks, record=False):
     When braking would end in the goal the policy is done and the arm brakes; that is part of the motion and is checked too.
     """
     count = len(tasks["start"])
-    env = ArmEnv(robot, count)
+    env = ArmEnv(robot, count, boxes=tasks["boxes"].shape[1])
     env.set_tasks(torch.arange(count, device=robot.device), tasks)
     outcome = torch.zeros(count, dtype=torch.long, device=robot.device)
     steps = torch.zeros_like(outcome)
@@ -106,7 +106,7 @@ def rollout(policy, robot, tasks, record=False):
     return (outcome, steps, track) if record else (outcome, steps)
 
 
-def evaluate(policy, robot, level=scenes.MAX_BOXES, boxes=None, count=2000, seed=900):
+def evaluate(policy, robot, level=scenes.RANDOM_BOXES, boxes=None, count=2000, seed=900):
     """Shares of outcomes over fresh tasks. Tasks are not filtered, so some may have no solution at all."""
     tasks = scenes.tasks(robot, count, level, boxes, seed)
     outcome, steps = rollout(policy, robot, tasks)

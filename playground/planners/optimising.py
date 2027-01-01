@@ -54,7 +54,7 @@ class Bundle:
         q = torch.cat([q, (q[:, 1:] + q[:, :-1]) / 2], 1)
         centres = r.spheres(r.frames(q.reshape(-1, r.n)))
         safe = room * 0.008 * r.reach
-        outside = (safe - gap_only(r, centres, p.centre, p.half)).clamp(min=0)
+        outside = (safe - gap_only(r, centres, p.boxes)).clamp(min=0)
         inside = (safe - r.self_gap(centres)).clamp(min=0)
         return ((outside.sum(1) + inside) / r.reach).view(q.shape[:2])
 
@@ -139,7 +139,7 @@ def trajopt(robot, task, seed=0, seconds=5.0):
 
     def gaps(q):
         centres = robot.spheres(robot.frames(q))
-        world = gap_only(robot, centres, bundle.p.centre, bundle.p.half)
+        world = gap_only(robot, centres, bundle.p.boxes)
         return torch.stack([*(world[:, m].amin(1) for m in links), robot.self_gap(centres)], 1)
 
     def step(x, i):

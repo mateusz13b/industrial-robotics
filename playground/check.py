@@ -35,7 +35,8 @@ class Judge:
         spec = mujoco.MjSpec.from_file(str(self.urdf))
         spec.worldbody.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[10, 10, .1])
         for i, box in enumerate(boxes):
-            spec.worldbody.add_geom(name=f"box {i + 1}", type=mujoco.mjtGeom.mjGEOM_BOX, pos=box["centre"], size=np.array(box["size"]) / 2)
+            spec.worldbody.add_geom(name=f"box {i + 1}", type=mujoco.mjtGeom.mjGEOM_BOX, pos=box["centre"], size=np.array(box["size"]) / 2,
+                                    quat=np.roll(box.get("turn") or [0, 0, 0, 1], 1))
         model = spec.compile()
         # MuJoCo pulls contacts ahead of time by a margin; only real overlap counts here.
         model.geom_margin[:] = 0
@@ -61,7 +62,7 @@ class Judge:
                 yield tuple(sorted(links))
 
     def judge(self, trajectory, boxes, amax):
-        """boxes: [{"centre", "size"}] in metres. amax: assumed limits, because a URDF has none."""
+        """boxes: [{"centre", "size", "turn"}] in metres. amax: assumed limits, because a URDF has none."""
         joints = [mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_JOINT, i) for i in range(self.model.njnt)]
         low, high = self.model.jnt_range.T
         for name, values, bottom, top in (("position", trajectory.q, low, high),

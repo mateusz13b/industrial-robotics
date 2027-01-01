@@ -7,8 +7,8 @@ from .scene import clearance
 DT = 0.01  # s; every method is measured on the same time grid
 
 
-def measure(robot, trajectory, centre=None, half=None):
-    """centre, half: boxes of the scene (M, 3), to measure the clearance."""
+def measure(robot, trajectory, boxes=None):
+    """boxes of the scene (M, 15), to measure the clearance."""
     count = max(int(round(trajectory.duration / DT)), 2)
     times = np.linspace(0, trajectory.duration, count + 1)
     step = times[1]
@@ -29,9 +29,8 @@ def measure(robot, trajectory, centre=None, half=None):
         "speed_share": float((np.abs(speed) / robot.vmax.cpu().numpy()).max()),                # of the limit
         "acceleration_share": float((np.abs(trajectory.qdd) / robot.amax.cpu().numpy()).max()),
     }
-    if centre is not None:
-        n = len(poses)
-        gap = clearance(robot, poses, centre.expand(n, -1, -1), half.expand(n, -1, -1))
+    if boxes is not None:
+        gap = torch.cat([clearance(robot, part, boxes[None]) for part in poses.split(1024)])
         result["clearance"] = float(gap.min())                                                 # m, by the spheres
     return result
 

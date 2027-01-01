@@ -61,6 +61,7 @@ class MethodOut(Out):
 class Box(Out):
     centre: list[float]
     size: list[float]
+    turn: list[float]   # quaternion x, y, z, w
 
 
 class TaskIn(BaseModel):

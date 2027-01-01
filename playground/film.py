@@ -37,7 +37,8 @@ class Stage:
         world.add_light(pos=[1, -2, 4], dir=[-.2, .4, -1], diffuse=[.5] * 3)
         world.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[9, 9, .1], rgba=[.3, .32, .35, 1], contype=0, conaffinity=0)
         for box in boxes:
-            world.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, pos=box["centre"], size=np.array(box["size"]) / 2, rgba=[.72, .66, .58, .55])
+            world.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, pos=box["centre"], size=np.array(box["size"]) / 2,
+                           quat=np.roll(box["turn"], 1), rgba=[.72, .66, .58, .55])
         world.add_geom(type=mujoco.mjtGeom.mjGEOM_SPHERE, pos=goal, size=[.025 * reach] * 3, rgba=[1, .82, .24, 1])
         self.model = spec.compile()
         rgb = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]

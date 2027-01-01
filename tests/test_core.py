@@ -63,14 +63,36 @@ def test_limits_hold_for_any_action(name):
 
 def test_gap_to_a_box():
     arm = robot.load(ROBOTS[0])
-    centre, half = scene.from_boxes([], arm)
-    centre[0], half[0] = torch.tensor([1., 0., 1.]), torch.tensor([.1, .1, .1])
+    boxes = scene.from_boxes([{"centre": [1, 0, 1], "size": [.2, .2, .2]}], arm)
     points = torch.tensor([[[0.5, 0., 1.], [1., 0., 1.05], [1.4, 0.4, 1.]]])
     points = points.repeat(1, len(arm.sphere_link), 1)[:, :len(arm.sphere_link)]
-    gap, direction = scene.obstacle_gap(arm, points, centre[None], half[None])
+    gap, direction = scene.obstacle_gap(arm, points, boxes[None])
     gap = gap + arm.sphere_radius
     assert torch.allclose(gap[0, :3], torch.tensor([0.4, -0.05, 0.18 ** .5]), atol=1e-5)
     assert torch.allclose(direction[0, 0], torch.tensor([1., 0., 0.]), atol=1e-5)
+
+
+def test_gaps_to_turned_boxes_match_mujoco():
+    """Random boxes at any angle against the distances of MuJoCo."""
+    arm = robot.load("kuka_youbot")
+    boxes = scene.random_boxes(arm, 40, 8, torch.Generator().manual_seed(0))
+    boxes = boxes[boxes[..., 0] < scene.FAR / 2][:30]
+    points = torch.rand(len(boxes), len(arm.sphere_link), 3, generator=torch.Generator().manual_seed(1)) * 1.2 - 0.4
+    points[..., 2] += 5  # far above the floor
+    boxes[:, 2] += 5
+    gap, direction = scene.obstacle_gap(arm, points, boxes[:, None])
+    for i, box in enumerate(boxes):
+        b = scene.to_boxes(box[None])[0]
+        spec = mujoco.MjSpec()
+        spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, pos=b["centre"], size=np.array(b["size"]) / 2, quat=np.roll(b["turn"], 1))
+        spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[0.001] * 3, pos=points[i, 0].tolist())
+        model = spec.compile()
+        data, line = mujoco.MjData(model), np.zeros(6)
+        mujoco.mj_kinematics(model, data)
+        true = mujoco.mj_geomDistance(model, data, 1, 0, 10, line) + 0.001
+        assert abs(float(gap[i, 0] + arm.sphere_radius[0]) - true) < 2e-3
+        if true > 0.01:
+            assert np.dot((line[3:] - line[:3]) / np.linalg.norm(line[3:] - line[:3]), direction[i, 0]) > 0.999
 
 
 @pytest.mark.parametrize("name", ROBOTS)
@@ -79,7 +101,7 @@ def test_every_robot_gets_tasks_in_every_scene(name, place):
     arm = robot.load(name)
     boxes = None if place == "random" else scene.load(place, arm)
     tasks = scene.tasks(arm, 32, level=8, boxes=boxes)
-    assert (scene.clearance(arm, tasks["start"], tasks["centre"], tasks["half"]) > 0).all()
+    assert (scene.clearance(arm, tasks["start"], tasks["boxes"]) > 0).all()
     assert (arm.hand(arm.frames(tasks["goal_pose"])) - tasks["goal"]).norm(dim=1).max() < 1e-4
 
 
@@ -102,7 +124,7 @@ def test_outcomes():
     tasks = scene.tasks(arm, 2, level=0)
     env = ArmEnv(arm, 2)
     tasks["start"] = tasks["goal_pose"].clone()                     # already there
-    tasks["centre"][1, 0] = tasks["goal"][1]                        # a box around the hand
+    tasks["boxes"][1, 0, :3] = tasks["goal"][1]                      # a box around the hand
     env.set_tasks(torch.arange(2), tasks)
     outcome = env.step(torch.zeros(2, arm.n))[2]
     assert outcome.tolist() == [REACHED, COLLISION]

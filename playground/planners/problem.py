@@ -9,7 +9,7 @@ RESOLUTION = 0.05  # rad between two checked poses, for the joint that moves mos
 
 class Problem:
     def __init__(self, robot, task, seed):
-        self.robot, self.centre, self.half = robot, task["centre"], task["half"]
+        self.robot, self.boxes = robot, task["boxes"]
         self.start, self.goal = task["start"][0], task["goal"][0]
         self.generator = torch.Generator(robot.device).manual_seed(seed)
         # Distance to keep from obstacles; less when the start itself is closer.
@@ -18,7 +18,7 @@ class Problem:
 
     def gap(self, q):
         flat = q.reshape(-1, self.robot.n)
-        out = [clearance(self.robot, part, self.centre, self.half) for part in flat.split(4096)]
+        out = [clearance(self.robot, part, self.boxes) for part in flat.split(4096)]
         return torch.cat(out).view(q.shape[:-1])
 
     def free(self, q):
