@@ -1,0 +1,17 @@
+Visualization Manager:
+  Class: ""
+  Displays:
+    - {Class: rviz_default_plugins/Grid, Name: Grid, Enabled: true, Cell Size: 0.5, Plane Cell Count: 10}
+    - Class: rviz_default_plugins/RobotModel
+      Name: Robot
+      Enabled: true
+      Description Source: Topic
+      Description Topic: {Value: /robot_description, Durability Policy: Transient Local}
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Scene
+      Enabled: true
+      Topic: {Value: /scene, Durability Policy: Transient Local}
+  Tools:
+    - {Class: rviz_default_plugins/MoveCamera}
+  Views:
+    Current: {Class: rviz_default_plugins/Orbit, Name: Current View, Distance: 3, Pitch: 0.5, Yaw: 5.5, Focal Point: {X: 0, Y: 0, Z: 0.5}}

@@ -41,6 +41,13 @@ def _judge(job):
     return "ok" if verdict.ok else f"{verdict.problem}: {verdict.where}"
 
 
+def _search(job):
+    """A long search for any way at all, on one processor core."""
+    torch.set_num_threads(1)
+    name, task, seed = job
+    return PLANNERS["rrt_connect"](robots.load(name, "cpu"), task, seed, PATIENCE) is not None
+
+
 def run(robot_name, place, count, first_seed, methods, slow_count, pool, device):
     """All methods on `count` tasks; the slower planners only on the first slow_count of them."""
     arm = robots.load(robot_name, device)
@@ -85,9 +92,9 @@ def run(robot_name, place, count, first_seed, methods, slow_count, pool, device)
     for row in rows:
         row["ok"] = row.get("judge") == "ok"
     solved = {r["task"] for r in rows if r["ok"]}
-    for i in set(range(count)) - solved:
-        if PLANNERS["rrt_connect"](arm, task(i), 10_000 + i, PATIENCE):
-            solved.add(i)
+    left = sorted(set(range(count)) - solved)
+    searches = [(robot_name, {k: v.cpu() for k, v in task(i).items()}, 10_000 + i) for i in left]
+    solved |= {i for i, found in zip(left, pool.map(_search, searches)) if found}
     for row in rows:
         row["solvable"] = row["task"] in solved
     return rows
