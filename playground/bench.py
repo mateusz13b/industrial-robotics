@@ -48,6 +48,14 @@ def _search(job):
     return PLANNERS["rrt_connect"](robots.load(name, "cpu"), task, seed, PATIENCE) is not None
 
 
+def _delay(act, arm, task):
+    """Seconds one decision of a policy takes. A policy starts to move after one decision, a planner after the whole plan."""
+    policies.rollout(act, arm, task)  # warm up
+    begin = time.perf_counter()
+    steps = policies.rollout(act, arm, task)[1]
+    return (time.perf_counter() - begin) / max(int(steps[0]), 1)
+
+
 def run(robot_name, place, count, first_seed, methods, slow_count, pool, device):
     """All methods on `count` tasks; the slower planners only on the first slow_count of them."""
     arm = robots.load(robot_name, device)
@@ -69,9 +77,8 @@ def run(robot_name, place, count, first_seed, methods, slow_count, pool, device)
                 add(method, i, "reached" if motion else "no_path", time.perf_counter() - begin, motion)
         elif (method, robot_name) in policies.available():
             act = policies.load(policies.path(method, robot_name), arm)
-            begin = time.perf_counter()
             outcome, steps, track = policies.rollout(act, arm, tasks, record=True)
-            each = (time.perf_counter() - begin) / count
+            each = _delay(act, arm, task(0))
             q, qd = (torch.stack(x, 1).cpu().numpy() for x in zip(*track))
             for i in range(count):
                 n = int(steps[i]) + 1
