@@ -32,7 +32,8 @@ export class View {
     this.handle.attach(this.goal);
     this.handle.addEventListener("dragging-changed", event => {
       this.orbit.enabled = !event.value;
-      if (!event.value) onGoal(this.goal.position.toArray());
+      if (event.value) return;
+      if (this.editing) this.editing.onChange(); else onGoal(this.goal.position.toArray());
     });
     this.scene.add(this.handle.getHelper());
     new ResizeObserver(() => this.resize()).observe(element);
@@ -73,11 +74,12 @@ export class View {
     this.grid = new THREE.GridHelper(4 * reach, 16, 0x4a4f57, 0x33373d);
     this.grid.rotation.x = Math.PI / 2;
     this.scene.add(this.grid);
-    this.camera.position.set(1.5 * reach, -2 * reach, 1.5 * reach);
+    this.camera.position.set(1.9 * reach, -2.5 * reach, 1.8 * reach);
     this.orbit.target.set(0, 0, 0.45 * reach);
   }
 
   setBoxes(boxes) {
+    this.itemTurn = (this.itemTurn ?? 0) + 1;
     this.boxes.clear();
     for (const { centre, size, turn } of boxes) {
       const geometry = new THREE.BoxGeometry(...size);
@@ -87,6 +89,89 @@ export class View {
       box.quaternion.set(...turn);
       this.boxes.add(box);
     }
+  }
+
+  /** Loads the picture of an object once: its mesh, or its boxes. */
+  async thing(about) {
+    this.things ??= new Map();
+    if (!this.things.has(about.id)) this.things.set(about.id, this.makeThing(about).catch(error => { this.things.delete(about.id); throw error; }));
+    return (await this.things.get(about.id)).clone();
+  }
+
+  async makeThing({ color, boxes, mesh, scale, shift }) {
+    const material = () => new THREE.MeshStandardMaterial({ color, roughness: 0.7, side: THREE.DoubleSide });
+    const group = new THREE.Group();
+    if (!mesh) {
+      for (const { centre, size } of boxes) {
+        const part = new THREE.Mesh(new THREE.BoxGeometry(...size), material());
+        part.position.set(...centre);
+        group.add(part);
+      }
+      return group;
+    }
+    const url = `/objects/${encodeURIComponent(mesh)}`;
+    const model = /\.stl$/i.test(mesh) ? new THREE.Mesh(await new STLLoader().loadAsync(url)) : await new OBJLoader().loadAsync(url);
+    model.traverse(part => { if (part.isMesh) part.material = material(); });
+    model.scale.setScalar(scale);
+    model.position.set(...shift);
+    group.add(model);
+    return group;
+  }
+
+  /** Objects of an own scene instead of bare boxes; items: [{object, position, turn}]. */
+  async setItems(items, catalogue) {
+    const turn = this.itemTurn = (this.itemTurn ?? 0) + 1;
+    const made = await Promise.all(items.map(item => this.thing(catalogue.get(item.object))));
+    if (turn !== this.itemTurn) return [];
+    this.boxes.clear();
+    made.forEach((thing, i) => {
+      thing.position.set(...items[i].position);
+      thing.quaternion.set(...items[i].turn);
+      this.boxes.add(thing);
+    });
+    return made;
+  }
+
+  /** Editing: the handle holds an object, the goal and the paths are hidden. */
+  startEditing(reach, onPick, onChange) {
+    this.stopEditing();
+    this.goal.visible = false;
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(reach * 0.995, reach * 1.005, 96), new THREE.MeshBasicMaterial({ color: 0x338ced, side: THREE.DoubleSide }));
+    this.ring.position.z = 0.002;
+    this.scene.add(this.ring);
+    this.handle.detach();
+    this.editing = { onChange };
+    let down = null;
+    const canvas = this.renderer.domElement;
+    const press = event => { down = [event.clientX, event.clientY]; };
+    const release = event => {
+      // A click, not the end of turning the view or of moving an object.
+      if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 4 || this.handle.dragging || this.handle.axis) return;
+      const box = canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((event.clientX - box.left) / box.width * 2 - 1, 1 - (event.clientY - box.top) / box.height * 2), this.camera);
+      let hit = ray.intersectObjects(this.boxes.children, true)[0]?.object;
+      while (hit && hit.parent !== this.boxes) hit = hit.parent;
+      onPick(hit ?? null);
+    };
+    canvas.addEventListener("pointerdown", press);
+    canvas.addEventListener("pointerup", release);
+    this.editing.stop = () => { canvas.removeEventListener("pointerdown", press); canvas.removeEventListener("pointerup", release); };
+  }
+
+  hold(thing, mode = "translate") {
+    if (!thing) return this.handle.detach();
+    this.handle.attach(thing);
+    this.handle.setMode(mode);
+  }
+
+  stopEditing() {
+    if (!this.editing) return;
+    this.editing.stop();
+    this.editing = null;
+    this.ring.removeFromParent();
+    this.handle.setMode("translate");
+    this.handle.attach(this.goal);
+    this.goal.visible = true;
   }
 
   setGoal(point) { this.goal.position.set(...point); }

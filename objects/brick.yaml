@@ -1,0 +1,5 @@
+name: Block
+color: "#a4553f"
+mass: 2
+boxes:
+  - {centre: [0, 0, 0.05], size: [0.1, 0.1, 0.1]}

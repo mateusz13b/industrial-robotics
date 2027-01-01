@@ -16,7 +16,7 @@ from ..service import Playground
 from .database import connect
 from .dependencies import Database, foreign
 from .jobs import TrainingQueue
-from .routes import catalog, plans, runs
+from .routes import catalog, editor, plans, runs
 from .settings import Settings
 from .store import Store
 
@@ -39,7 +39,7 @@ def create_app(settings=None, queue=None):
         with lock:
             app.state.settings = settings
             app.state.store = Store(connect(settings.database))
-            app.state.service = Playground(settings.device)
+            app.state.service = Playground(settings.device, find_scene=app.state.store.scene_items)
             app.state.queue = (queue or TrainingQueue)(app.state.store, settings.data, settings.training_device)
             app.state.queue.start()
             try:
@@ -73,7 +73,7 @@ def create_app(settings=None, queue=None):
         return response
 
     api = APIRouter(prefix="/api")
-    for part in (catalog, plans, runs):
+    for part in (catalog, editor, plans, runs):
         api.include_router(part.router)
 
     @api.get("/health", tags=["health"])
@@ -82,6 +82,7 @@ def create_app(settings=None, queue=None):
         return {"status": "ok"}
 
     app.include_router(api)
+    app.mount("/objects", StaticFiles(directory=ROOT / "objects"))
     app.mount("/robots", StaticFiles(directory=ROOT / "robots"))
     app.mount("/", StaticFiles(directory=ROOT / "web", html=True))
     return app

@@ -1,0 +1,5 @@
+name: Wall panel
+color: "#8d939b"
+mass: 30
+boxes:
+  - {centre: [0, 0, 0.3], size: [0.1, 0.8, 0.6]}

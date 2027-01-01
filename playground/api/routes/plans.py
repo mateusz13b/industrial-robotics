@@ -14,7 +14,7 @@ def create(request: PlanIn, service: Service, store: Database) -> PlanOut:
     return store.add_plan(
         **request.model_dump(), outcome=plan.outcome, planning_seconds=plan.planning_seconds, goal_error=plan.goal_error,
         duration=plan.trajectory and plan.trajectory.duration, trajectory=plan.trajectory and plan.trajectory.to_dict(),
-        hand_path=plan.hand_path, verdict=plan.verdict, metrics=plan.metrics)
+        hand_path=plan.hand_path, boxes=plan.boxes, verdict=plan.verdict, metrics=plan.metrics)
 
 
 @router.get("")

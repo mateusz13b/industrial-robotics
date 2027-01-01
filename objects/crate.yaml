@@ -1,0 +1,5 @@
+name: Crate
+color: "#b5894e"
+mass: 4
+boxes:
+  - {centre: [0, 0, 0.1], size: [0.3, 0.2, 0.2]}

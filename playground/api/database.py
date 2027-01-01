@@ -59,8 +59,19 @@ class PlanRow(Base):
     goal_error: Mapped[float | None]
     verdict: Mapped[str | None] = mapped_column(String(128))
     metrics: Mapped[dict | None] = mapped_column(JSON)
+    boxes: Mapped[list | None] = mapped_column(JSON, deferred=True)  # the scene may change later
     trajectory: Mapped[dict | None] = mapped_column(JSON, deferred=True)
     hand_path: Mapped[list | None] = mapped_column(JSON, deferred=True)
+
+
+class SceneRow(Base):
+    """A scene somebody built in the editor."""
+    __tablename__ = "scenes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=now)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    items: Mapped[list] = mapped_column(JSON)
 
 
 class RunRow(Base):

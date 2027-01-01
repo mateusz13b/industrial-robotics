@@ -1,0 +1,5 @@
+name: Open bin
+color: "#5f8f5a"
+mass: 3
+mesh: bin.stl
+scale: 0.001

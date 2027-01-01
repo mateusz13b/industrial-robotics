@@ -8,7 +8,7 @@ import numpy as np
 import torch
 import yaml
 
-from . import ROOT, metrics
+from . import ROOT, metrics, objects
 from . import policy as policies
 from . import robot as robots
 from . import scene as scenes
@@ -29,12 +29,14 @@ class Plan:
     hand_path: list | None          # (T, 3) metres
     goal_error: float | None        # metres, at the end
     verdict: str | None             # of the judge: ok, or what is wrong
+    boxes: list                     # the scene as it was
     metrics: dict | None
 
 
 class Playground:
-    def __init__(self, device="cpu"):
-        self.device = device
+    def __init__(self, device="cpu", find_scene=lambda name: None):
+        """find_scene: placed objects of a scene that an interface keeps itself, or None."""
+        self.device, self.find_scene = device, find_scene
         self._lock = threading.Lock()  # one computation at a time: they share the GPU and the cached robots
 
     # What there is
@@ -72,7 +74,7 @@ class Playground:
             raise NotFound(f"no robot '{name}'")
 
     def check(self, robot_name, scene):
-        """Raises NotFound unless both exist."""
+        """Raises NotFound unless a training can use both. Own scenes of users are not for training."""
         self._check_robot(robot_name)
         if scene not in self.scenes():
             raise NotFound(f"no scene '{scene}'")
@@ -81,9 +83,12 @@ class Playground:
         if scene == RANDOM_SCENE:
             generator = torch.Generator(arm.device).manual_seed(seed)
             return scenes.random_boxes(arm, 1, scenes.RANDOM_BOXES, generator)[0]
-        if scene not in scenes.names():
+        if scene in scenes.names():
+            return scenes.load(scene, arm)
+        items = self.find_scene(scene)
+        if items is None:
             raise NotFound(f"no scene '{scene}'")
-        return scenes.load(scene, arm)
+        return scenes.from_boxes(objects.place(items), arm)
 
     def boxes(self, robot_name, scene, scene_seed=0):
         """Boxes of a scene in metres, for drawing."""
@@ -120,14 +125,15 @@ class Playground:
                 trajectory, outcome = self._follow_policy(arm, act, task)
             seconds = time.perf_counter() - begin
             if trajectory is None:
-                return Plan(outcome, seconds, None, None, None, None, None)
+                return Plan(outcome, seconds, None, None, None, None, scenes.to_boxes(task["boxes"][0]), None)
             hand = arm.hand(arm.frames(torch.tensor(trajectory.q, dtype=torch.float32, device=arm.device))).cpu().numpy()
             measured = metrics.measure(arm, trajectory, task["boxes"][0])
             # The judge keeps one simulation per robot, so it needs the lock too.
-            verdict = judge_of(robot).judge(trajectory, scenes.to_boxes(task["boxes"][0]), arm.amax.cpu().numpy())
+            boxes = scenes.to_boxes(task["boxes"][0])
+            verdict = judge_of(robot).judge(trajectory, boxes, arm.amax.cpu().numpy())
         error = float(np.linalg.norm(hand[-1] - np.asarray(goal)))
         text = "ok" if verdict.ok else f"{verdict.problem}: {verdict.where} at {verdict.time:.2f} s"
-        return Plan(outcome, seconds, trajectory, np.round(hand, 5).tolist(), error, text, measured)
+        return Plan(outcome, seconds, trajectory, np.round(hand, 5).tolist(), error, text, boxes, measured)
 
     def _task(self, arm, scene, scene_seed, start, goal):
         if np.linalg.norm(goal) > 10 * arm.reach:

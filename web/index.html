@@ -26,10 +26,12 @@
   <div class="row">
     <label>Scene <select id="scene"></select></label>
     <button id="reroll" title="Another random scene" hidden>New scene</button>
+    <button id="edit" hidden>Edit</button>
   </div>
   <nav role="tablist">
     <button role="tab" data-tab="plan" aria-selected="true">Plan</button>
     <button role="tab" data-tab="learn" aria-selected="false">Learn</button>
+    <button role="tab" data-tab="build" aria-selected="false">Build a scene</button>
   </nav>
 
   <section id="plan">
@@ -63,6 +65,28 @@
       <tbody></tbody>
     </table></div>
   </section>
+  <section id="build" hidden>
+    <p class="quiet">Click an object to add it. Click it in the scene to move it. Keys: M move, R turn, Delete remove.</p>
+    <div id="catalogue"></div>
+    <div id="problems" class="bad"></div>
+    <h2>In the scene</h2>
+    <ul id="items"></ul>
+    <p id="nothing" class="quiet">Nothing yet. The blue ring shows how far the chosen robot reaches.</p>
+    <div class="row">
+      <button id="mode">Turn</button>
+      <button id="copy">Copy</button>
+      <button id="remove">Remove</button>
+      <button id="drop" title="Everything falls until it lies still">Drop all</button>
+    </div>
+    <h2>Save</h2>
+    <label>Name <input id="scene-name" type="text" maxlength="80" placeholder="My scene"></label>
+    <div class="row">
+      <button id="save" class="primary">Save</button>
+      <button id="save-new" hidden>Save as new</button>
+      <button id="fresh">New scene</button>
+      <button id="delete-scene" hidden>Delete scene</button>
+    </div>
+  </section>
   <p id="message" role="status"></p>
 </aside>
 
@@ -86,6 +110,7 @@
     </div>
     <div id="joint-charts" class="grid"></div>
   </div>
+  <div id="charts-build" hidden></div>
   <div id="charts-learn" class="charts" hidden>
     <div class="bar"><strong id="run-title">Choose a run</strong><span id="level" class="quiet"></span></div>
     <div id="curve"></div>

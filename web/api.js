@@ -25,6 +25,12 @@ export const train = body => call("POST", "/runs", body);
 export const preview = (id, body) => call("POST", `/runs/${id}/preview`, body);
 export const cancel = id => call("POST", `/runs/${id}/cancel`);
 
+export const objects = () => get("/objects");
+export const drop = items => call("POST", "/scenes/drop", { items });
+export const ownScenes = () => get("/scenes/custom");
+export const saveScene = (scene, id) => id ? call("PUT", `/scenes/custom/${id}`, scene) : call("POST", "/scenes/custom", scene);
+export const deleteScene = id => call("DELETE", `/scenes/custom/${id}`);
+
 /** Calls onMessage for every change of a run until it ends. Returns a function that stops listening. */
 export function watch(id, onMessage) {
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/runs/${id}/live`);

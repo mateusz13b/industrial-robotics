@@ -3,7 +3,7 @@ import math
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from ..train import SETTINGS
 
@@ -64,6 +64,62 @@ class Box(Out):
     turn: list[float]   # quaternion x, y, z, w
 
 
+Metres = Annotated[float, AfterValidator(_finite), Field(ge=-20, le=20)]
+
+
+def _unit(value):
+    length = math.sqrt(sum(v * v for v in value))
+    if length < 1e-6:
+        raise ValueError("must not be zero")
+    return [v / length for v in value]
+
+
+class Item(Out):
+    """An object of the catalogue at its place."""
+    object: Name
+    position: Annotated[list[Metres], Field(min_length=3, max_length=3)]
+    turn: Annotated[list[Number], Field(min_length=4, max_length=4), AfterValidator(_unit)] = [0, 0, 0, 1]   # quaternion x, y, z, w
+
+
+Items = Annotated[list[Item], Field(max_length=40)]
+
+
+class Layout(BaseModel):
+    items: Items
+
+
+class SceneIn(Layout):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class SceneOut(Out):
+    id: int
+    created_at: datetime
+    name: str
+    items: list[Item]
+
+
+class PartBox(BaseModel):
+    centre: list[float]
+    size: list[float]
+
+
+class ThingOut(BaseModel):
+    id: str
+    name: str
+    color: str
+    mass: float
+    boxes: list[PartBox]
+    mesh: str | None
+    scale: float
+    shift: list[float]
+
+
+class Catalogue(BaseModel):
+    objects: list[ThingOut]
+    problems: dict[str, str]   # file name and what is wrong with it
+
+
 class TaskIn(BaseModel):
     robot: Name
     scene: Name
@@ -108,6 +164,7 @@ class TrajectoryOut(Out):
 class PlanOut(PlanSummary):
     start: list[float]
     goal: list[float]
+    boxes: list[Box] | None
     trajectory: TrajectoryOut | None
     hand_path: list[list[float]] | None
 

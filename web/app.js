@@ -1,6 +1,7 @@
 // The page: keeps the state and connects the controls with the view, the charts and the server.
 import * as api from "./api.js";
 import { curveData, jointChart, learningCurve } from "./charts.js";
+import { Editor } from "./editor.js";
 import { View } from "./view.js";
 
 const $ = id => document.getElementById(id);
@@ -15,6 +16,12 @@ const METRICS = [
   ["rms_jerk", "RMS jerk, rad/s³", 1, 0], ["top_hand_speed", "top hand speed, m/s", 1, 2], ["speed_share", "top joint speed, % of limit", 100, 0],
   ["acceleration_share", "top acceleration, % of assumed limit", 100, 0], ["clearance", "clearance, mm", 1000, 0],
 ];
+
+const editor = new Editor(view, {
+  act, say, robot: () => state.robot,
+  onSaved: async id => { await listScenes(); $("scene").value = `custom_${id}`; showSceneButtons(); },
+  onDeleted: async () => { await listScenes(); showSceneButtons(); },
+});
 
 // Small helpers
 
@@ -84,10 +91,24 @@ async function loadMethods(name) {
 
 const place = () => ({ robot: state.robot.name, scene: $("scene").value, scene_seed: state.sceneSeed });
 
-async function chooseScene() {
+const ownScene = () => state.own.find(s => `custom_${s.id}` === $("scene").value);
+
+async function listScenes() {
+  const [builtIn, own] = await Promise.all([api.scenes(), api.ownScenes()]);
+  state.own = own;
+  options($("scene"), [...builtIn.map(s => [s, s]), ...own.map(s => [`custom_${s.id}`, `★ ${s.name}`])], s => s[1], s => s[0]);
+}
+
+function showSceneButtons() {
   $("reroll").hidden = $("scene").value !== "random";
-  const { robot, scene, scene_seed } = place();
-  view.setBoxes(await api.boxes(robot, scene, scene_seed));
+  $("edit").hidden = !ownScene();
+}
+
+async function chooseScene() {
+  showSceneButtons();
+  const { robot, scene, scene_seed } = place(), own = ownScene();
+  if (own) await view.setItems(own.items, await editor.loadCatalogue());
+  else view.setBoxes(await api.boxes(robot, scene, scene_seed));
   await newTask();
 }
 
@@ -244,18 +265,36 @@ function showRun(run) {
   });
 }
 
-function openTab(name) {
+function openTab(name, scene) {
+  const before = document.querySelector("[role=tab][aria-selected=true]").dataset.tab;
+  if (before === "build" && !editor.mayLeave()) return;
   for (const tab of document.querySelectorAll("[role=tab]")) tab.setAttribute("aria-selected", tab.dataset.tab === name);
-  for (const part of ["plan", "learn"]) $(part).hidden = $(`charts-${part}`).hidden = part !== name;
-  if (name === "plan") {
-    if (state.plans.some(p => p.preview)) act($("task"), chooseScene); else { drawCharts(); setTime(state.time); }
+  for (const part of ["plan", "learn", "build"]) $(part).hidden = $(`charts-${part}`).hidden = part !== name;
+  document.querySelector("main").classList.toggle("building", name === "build");
+  if (before === "build") editor.close();
+  if (name === "build") {
+    clearPlans();
+    act($("fresh"), () => editor.open(scene));
+  } else if (name === "plan") {
+    if (before === "build" || state.plans.some(p => p.preview)) act($("task"), chooseScene); else { drawCharts(); setTime(state.time); }
   } else act($("train"), listRuns);
 }
 
 // Start
 
-$("robot").onchange = () => act($("robot"), chooseRobot);
-$("scene").onchange = () => act($("scene"), chooseScene);
+// Another robot or scene belongs to planning, so the editor is left first.
+function choose(select, action) {
+  if (!$("build").hidden) {
+    if (!editor.mayLeave()) { select.value = select.dataset.last ?? select.value; return; }
+    editor.changed = false;
+    openTab("plan");
+  }
+  select.dataset.last = select.value;
+  act(select, action);
+}
+$("robot").onchange = () => choose($("robot"), chooseRobot);
+$("scene").onchange = () => choose($("scene"), chooseScene);
+$("edit").onclick = () => openTab("build", ownScene());
 $("reroll").onclick = () => act($("reroll"), () => { state.sceneSeed++; return chooseScene(); });
 $("task").onclick = () => act($("task"), () => { state.taskSeed++; return newTask(); });
 $("go").onclick = () => act($("go"), makePlan);
@@ -283,10 +322,9 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 await act($("go"), async () => {
-  const [robots, scenes] = await Promise.all([api.robots(), api.scenes()]);
+  const [robots] = await Promise.all([api.robots(), listScenes()]);
   state.robots = robots;
   options($("robot"), robots, r => r.model, r => r.name);
-  options($("scene"), scenes);
   options($("algorithm"), ["ppo", "sac", "td3", "tqc"], a => a.toUpperCase());
   await chooseRobot();
 });

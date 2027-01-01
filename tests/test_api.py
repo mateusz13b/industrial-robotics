@@ -105,6 +105,43 @@ def test_bad_plans(client):
     assert client.post("/api/plans", content=text, headers={"content-type": "application/json"}).status_code == 422
 
 
+def test_own_scene_from_the_catalogue_to_a_plan(client):
+    assert client.get("/api/objects").json()["problems"] == {}
+    items = [{"object": "shelf", "position": [0.6, 0, 0.1]}, {"object": "crate", "position": [0.6, 0, 0.6], "turn": [0, 0, 1, 1]}]
+    fallen = client.post("/api/scenes/drop", json={"items": items}).json()["items"]
+    assert fallen[0]["position"][2] == pytest.approx(0, abs=0.01) and fallen[1]["position"][2] == pytest.approx(0.46, abs=0.01)
+    made = client.post("/api/scenes/custom", json={"name": " My shelf ", "items": fallen})
+    assert made.status_code == 201 and made.json()["name"] == "My shelf"
+    id = made.json()["id"]
+    assert client.post("/api/scenes/custom", json={"name": "My shelf", "items": []}).status_code == 409
+    assert [s["id"] for s in client.get("/api/scenes/custom").json()] == [id]
+
+    scene = f"custom_{id}"
+    assert len(client.get(f"/api/robots/{NAME}/scenes/{scene}").json()) == 6
+    task = client.post("/api/tasks", json={"robot": NAME, "scene": scene}).json()
+    plan = client.post("/api/plans", json={"robot": NAME, "scene": scene, "method": "rrt_connect", **task}).json()
+    assert client.put(f"/api/scenes/custom/{id}", json={"name": "Empty", "items": []}).status_code == 200
+    assert client.get(f"/api/robots/{NAME}/scenes/{scene}").json() == []
+    assert len(client.get(f"/api/plans/{plan['id']}").json()["boxes"]) == 6             # a plan keeps its scene
+    assert client.post("/api/runs", json={"robot": NAME, "algorithm": "ppo", "scene": scene}).status_code == 404
+    assert client.delete(f"/api/scenes/custom/{id}").status_code == 204
+    assert client.get(f"/api/robots/{NAME}/scenes/{scene}").status_code == 404
+    assert client.put(f"/api/scenes/custom/{id}", json={"name": "x", "items": []}).status_code == 404
+
+
+def test_bad_layouts(client):
+    good = {"object": "shelf", "position": [0, 0, 0]}
+    send = lambda *items: client.post("/api/scenes/drop", json={"items": list(items)}).status_code
+    assert send() == 200
+    assert send(good | {"object": "unicorn"}) == 404
+    assert send(good, good) == 422                                          # inside each other
+    for change in ({"position": [0, 0]}, {"position": [0, 0, 1e9]}, {"turn": [0, 0, 0, 0]}, {"object": "../x"}):
+        assert send(good | change) == 422
+    assert send(*[good] * 41) == 422
+    barrels = [{"object": "barrel", "position": [i % 8, i // 8, 0]} for i in range(40)]
+    assert client.post("/api/scenes/custom", json={"name": "many", "items": barrels}).status_code == 422
+
+
 def test_run_and_its_live_curve(client):
     id = start(client, 0)
     messages = []

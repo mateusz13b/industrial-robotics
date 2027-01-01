@@ -47,9 +47,8 @@ class Bridge(Node):
         text = re.sub(r'filename="(?!package:|file:|http)', f'filename="{self.server}/robots/{name}/', text)
         self.create_publisher(String, "robot_description", kept).publish(String(data=text))
         self.create_publisher(JointTrajectory, "joint_trajectory", kept).publish(self.message())
-        place = f"/api/robots/{name}/scenes/{self.plan['scene']}?seed={self.plan['scene_seed']}"
         self.base = re.search(r'<link name="([^"]+)"', text).group(1)
-        self.create_publisher(MarkerArray, "scene", kept).publish(self.markers(self.get(place)))
+        self.create_publisher(MarkerArray, "scene", kept).publish(self.markers(self.plan["boxes"] or []))
         self.states = self.create_publisher(JointState, "joint_states", 10)
         self.begin = self.get_clock().now()
         self.create_timer(0.02, self.tick)

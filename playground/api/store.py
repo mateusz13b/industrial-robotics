@@ -1,9 +1,12 @@
 """All database queries in one place."""
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import undefer
 
-from ..errors import NotFound
-from .database import PlanRow, ProgressRow, RunRow, RunStatus, now
+from ..errors import Conflict, NotFound
+from .database import PlanRow, ProgressRow, RunRow, RunStatus, SceneRow, now
+
+CUSTOM = "custom_"  # names of own scenes: custom_<id>
 
 
 class Store:
@@ -20,7 +23,7 @@ class Store:
 
     def plan(self, id):
         with self.sessions() as session:
-            row = session.get(PlanRow, id, options=[undefer(PlanRow.trajectory), undefer(PlanRow.hand_path)])
+            row = session.get(PlanRow, id, options=[undefer(PlanRow.trajectory), undefer(PlanRow.hand_path), undefer(PlanRow.boxes)])
         return self._found(row, "plan", id)
 
     def plans(self, limit, offset, robot=None, scene=None):
@@ -35,6 +38,35 @@ class Store:
     def delete_plan(self, id):
         with self.sessions.begin() as session:
             session.delete(self._found(session.get(PlanRow, id), "plan", id))
+
+    # Scenes
+
+    def scenes(self):
+        with self.sessions() as session:
+            return session.scalars(select(SceneRow).order_by(SceneRow.name)).all()
+
+    def scene_items(self, name):
+        """Objects of the scene called custom_<id>, or None."""
+        number = name.removeprefix(CUSTOM)
+        if number == name or not number.isdecimal() or len(number) > 9:
+            return None
+        with self.sessions() as session:
+            row = session.get(SceneRow, int(number))
+        return row and row.items
+
+    def save_scene(self, name, items, id=None):
+        try:
+            with self.sessions.begin() as session:
+                row = self._found(session.get(SceneRow, id), "scene", id) if id else SceneRow()
+                row.name, row.items = name, items
+                session.add(row)
+            return row
+        except IntegrityError as error:
+            raise Conflict(f"there is already a scene called '{name}'") from error
+
+    def delete_scene(self, id):
+        with self.sessions.begin() as session:
+            session.delete(self._found(session.get(SceneRow, id), "scene", id))
 
     # Runs
 

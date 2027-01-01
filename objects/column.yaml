@@ -1,0 +1,5 @@
+name: Column
+color: "#7f8ea3"
+mass: 25
+boxes:
+  - {centre: [0, 0, 0.5], size: [0.15, 0.15, 1.0]}
