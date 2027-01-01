@@ -12,7 +12,7 @@ from . import scene as scenes
 from .env import COLLISION, DT, HORIZON, OUTCOMES, REACHED, RUNNING, ArmEnv, TrainingEnv
 
 ALGORITHMS = {"ppo": PPO, "sac": SAC, "td3": TD3, "tqc": TQC}
-LAYERS = [256, 256, 128]
+LAYERS = [512, 512, 256]
 BRAKING = 8  # decisions; full speed needs 5
 
 
@@ -90,6 +90,7 @@ def rollout(policy, robot, tasks, record=False):
     observation, track = env.observe(), [(env.q.clone(), env.qd.clone())]
     braking = torch.zeros(count, dtype=torch.bool, device=robot.device)
     for _ in range(HORIZON + BRAKING):
+        env.action[braking] = 0  # brake at once, without the smoothing of the actions
         observation, _, now = env.step(policy(observation).masked_fill(braking[:, None], 0))
         live = outcome == RUNNING
         steps += live

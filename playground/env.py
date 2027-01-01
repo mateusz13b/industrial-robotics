@@ -10,7 +10,8 @@ DT = 0.05          # s, one decision
 CHECKS = 3         # collision checks inside one decision
 HORIZON = 160      # decisions, 8 s
 TOLERANCE = 0.02   # of the reach: how near the goal the hand has to stop
-JERK = 0.01        # price of changing the acceleration
+JERK = 0.03        # price of changing the acceleration
+FOLLOW = 0.5       # share of a new action that counts at once; the rest stays with the last one, against shaking
 CRASH = 5.0        # price of a collision; arriving pays 10
 RUNNING, REACHED, COLLISION, TIMEOUT = range(4)
 TERMS = ["progress", "last_steps", "reached", "collision", "time", "too_close", "jerk"]
@@ -32,7 +33,7 @@ class ArmEnv:
         self.members = torch.stack([torch.cat([m, m[-1:].expand(longest - len(m))]) for m in rows])
         # Compiling takes half a minute and makes long trainings several times faster.
         self.advance = torch.compile(self._advance, dynamic=False) if compiled else self._advance
-        self.obs_size = 6 * robot.n + 9 + 4 * len(links) + 1
+        self.obs_size = 7 * robot.n + 9 + 4 * len(links) + 1
         z = lambda *s: torch.zeros(count, *s, device=self.device)
         self.q, self.qd, self.push, self.action = (z(robot.n) for _ in range(4))
         self.goal, self.centre, self.half = z(3), z(scenes.MAX_BOXES, 3), z(scenes.MAX_BOXES, 3)
@@ -67,10 +68,10 @@ class ArmEnv:
         q = self.q[which]
         frames = self.robot.frames(q)
         centres = self.robot.spheres(frames)
-        return self._features(q, self.qd[which], self.action[which], frames, centres, self.robot.self_gap(centres),
+        return self._features(q, self.qd[which], self.push[which], self.action[which], frames, centres, self.robot.self_gap(centres),
                               self.goal[which], self.centre[which], self.half[which])
 
-    def _features(self, q, qd, action, frames, centres, self_gap, goal, box_centre, box_half):
+    def _features(self, q, qd, push, action, frames, centres, self_gap, goal, box_centre, box_half):
         r = self.robot
         hand = r.hand(frames)
         gap, direction = scenes.obstacle_gap(r, centres, box_centre, box_half)
@@ -84,13 +85,14 @@ class ArmEnv:
         length = to_goal.norm(dim=-1, keepdim=True)
         return torch.cat([
             2 * (q - r.lower) / (r.upper - r.lower) - 1, q.sin(), q.cos(),
-            qd / r.vmax, action, (r.amax * DT / r.vmax).expand(len(q), -1),
+            qd / r.vmax, push / r.amax, action, (r.amax * DT / r.vmax).expand(len(q), -1),
             to_goal, to_goal / length.clamp(min=0.05), (hand - r.shoulder) / r.reach,
             (self_gap[:, None] / r.reach / 0.3).clamp(-1, 1), near], 1)
 
-    def _advance(self, q, qd, push, action, distance, steps, goal, box_centre, box_half):
+    def _advance(self, q, qd, push, action_before, action, distance, steps, goal, box_centre, box_half):
         """One decision as a pure function of tensors, so that it can be compiled. push: the last acceleration."""
         r, count = self.robot, len(q)
+        action = action.clamp(-1, 1) * FOLLOW + action_before * (1 - FOLLOW)
         v = self.next_speed(q, qd, action)
         a = (v - qd) / DT
         t = torch.arange(1, CHECKS + 1, device=q.device)[:, None, None] * DT / CHECKS
@@ -123,13 +125,12 @@ class ArmEnv:
             # Jerk: an arm that shakes is no use on a real robot.
             -JERK * ((a - push) / r.amax).square().mean(1),
         ])
-        action = action.clamp(-1, 1)
-        features = self._features(q, v, action, frames, centres, self_gap, goal, box_centre, box_half)
+        features = self._features(q, v, a, action, frames, centres, self_gap, goal, box_centre, box_half)
         return q, v, a, action, distance, outcome, terms, features
 
     def step(self, action):
         self.q, self.qd, self.push, self.action, self.distance, outcome, terms, features = (x.clone() for x in self.advance(
-            self.q, self.qd, self.push, action, self.distance, self.steps, self.goal, self.centre, self.half))
+            self.q, self.qd, self.push, self.action, action, self.distance, self.steps, self.goal, self.centre, self.half))
         self.steps = self.steps + 1
         self.terms = dict(zip(TERMS, terms))
         return features, terms.sum(0), outcome
