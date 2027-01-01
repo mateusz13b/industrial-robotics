@@ -64,7 +64,7 @@ def train(robot_name, algorithm, minutes, report, scene=None, seed=0, device="cu
     torch.manual_seed(seed)
     robot = robots.load(robot_name, device)
     settings = dict(SETTINGS[algorithm])
-    count = arms or settings["arms"]
+    count = arms or (settings["arms"] if str(device).startswith("cuda") else 256)  # a processor cannot move thousands
     del settings["arms"]
     if "batch_size" in settings:
         settings["batch_size"] = min(settings["batch_size"], count * settings.get("n_steps", 32))
