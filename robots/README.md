@@ -18,15 +18,6 @@ Ten arms as plain URDF files that load in MuJoCo without ROS. Eight of them stan
 | `motoman_up50n` | Yaskawa Motoman UP50N-35 | 6 | yes, variant not named | yes | yes | no |
 | `kuka_youbot` | KUKA youBot arm | 5 | yes | yes | yes | yes |
 
-Acceleration and jerk limits are not part of a URDF. They have to come from the data sheets.
-MuJoCo invents masses for links without any, so torques of a robot without masses mean nothing.
-
-## Not found
-
-No public description of exactly these NCR arms: Mitsubishi RV-20FM-D, Mitsubishi RH-6SDH,
-Hyundai HX165 and the KV-01 arm of the MRVK robot. The nearest models are listed in `robots.yaml`,
-but they are other robots and are not used here.
-
 ## Build and check
 
 ```bash
