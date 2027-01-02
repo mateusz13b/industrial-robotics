@@ -222,3 +222,27 @@ After that, move to `rl_robustness.py` and `rl_stability.py` for extended RL eva
 ## Notes
 
 - Output filenames usually follow the pattern `case_<id>_<algo>_<episode_tag>_<kind>.csv`.
+
+## License
+
+The code is released under the [MIT License](LICENSE).
+
+## Citation
+
+If you find this work useful, please cite the bachelor's thesis it belongs to (in Slovak):
+
+> BOLTIAN, Matvii. *Aplikácia umelej inteligencie pri plánovaní pohybu robotických systémov*. Bachelor's thesis. Supervisor: Ing. Jakub Ivan. Bratislava: Slovak University of Technology in Bratislava, Faculty of Electrical Engineering and Information Technology, 2026. Registration number: FEI-100863-126709. Available from: [CRZP](https://opac.crzp.sk/?fn=detailBiblioForm&sid=F514B72FB7D42B760D7E2B3E5F61).
+
+```bibtex
+@thesis{boltian2026,
+  author      = {Boltian, Matvii},
+  title       = {Aplikácia umelej inteligencie pri plánovaní pohybu robotických systémov},
+  type        = {Bachelor's thesis},
+  institution = {Slovak University of Technology in Bratislava, Faculty of Electrical Engineering and Information Technology},
+  location    = {Bratislava},
+  year        = {2026},
+  number      = {FEI-100863-126709},
+  language    = {slovak},
+  url         = {https://opac.crzp.sk/?fn=detailBiblioForm&sid=F514B72FB7D42B760D7E2B3E5F61}
+}
+```
